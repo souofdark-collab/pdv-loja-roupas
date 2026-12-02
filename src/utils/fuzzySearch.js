@@ -1,43 +1,37 @@
-export function normalize(str) {
-  return String(str || '')
+export function normalize(i) {
+  return String(i || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-function levenshtein(a, b) {
-  if (a === b) return 0;
-  if (!a.length) return b.length;
-  if (!b.length) return a.length;
-  const prev = new Array(b.length + 1);
-  const curr = new Array(b.length + 1);
-  for (let j = 0; j <= b.length; j++) prev[j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    curr[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+function levenshtein(i, l) {
+  if (i === l) return 0;
+  if (!i.length) return l.length;
+  if (!l.length) return i.length;
+  const f = new Array(l.length + 1);
+  const h = new Array(l.length + 1);
+  for (let y = 0; y <= l.length; y++) f[y] = y;
+  for (let y = 1; y <= i.length; y++) {
+    h[0] = y;
+    for (let p = 1; p <= l.length; p++) {
+      const j = i[y - 1] === l[p - 1] ? 0 : 1;
+      h[p] = Math.min(f[p] + 1, h[p - 1] + 1, f[p - 1] + j);
     }
-    for (let j = 0; j <= b.length; j++) prev[j] = curr[j];
+    for (let p = 0; p <= l.length; p++) f[p] = h[p];
   }
-  return prev[b.length];
+  return f[l.length];
 }
 
-export function fuzzyMatch(haystack, needle, tolerance = null) {
-  if (!needle) return true;
-  const h = normalize(haystack);
-  const n = normalize(needle);
-  if (h.includes(n)) return true;
-  const words = h.split(/\s+/);
-  const tol = tolerance ?? (n.length <= 4 ? 1 : n.length <= 7 ? 2 : 3);
-  for (const w of words) {
-    if (levenshtein(w, n) <= tol) return true;
-    if (w.length >= n.length && levenshtein(w.slice(0, n.length), n) <= tol) return true;
-  }
+export function fuzzyMatch(i, l, f = null) {
+  if (!l) return true;
+  const h = normalize(i);
+  const y = normalize(l);
+  if (h.includes(y)) return true;
+  const p = h.split(/\s+/);
+  const j = f ?? (y.length <= 4 ? 1 : y.length <= 7 ? 2 : 3);
+  for (const g of p)
+    if (levenshtein(g, y) <= j || (g.length >= y.length && levenshtein(g.slice(0, y.length), y) <= j))
+      return true;
   return false;
-}
-
-export function fuzzyFilter(items, query, keys) {
-  if (!query) return items;
-  return items.filter(item => keys.some(k => fuzzyMatch(item[k], query)));
 }

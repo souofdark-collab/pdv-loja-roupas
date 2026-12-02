@@ -22,21 +22,31 @@ const VendaItemSchema = z.object({
   desconto_item: numericNonNegative.optional().default(0)
 });
 
+// `usuario_id` agora vem da sessão (req.user.id) — schema o aceita como
+// opcional só para compat com clientes/testes legados. Handler usa req.user.id
+// se houver, senão cai pra body como fallback.
 const VendaCreateSchema = z.object({
   cliente_id: numericPositiveInt.nullable().optional(),
-  usuario_id: numericPositiveInt,
+  usuario_id: numericPositiveInt.optional(),
   vendedor_id: numericPositiveInt.nullable().optional(),
   forma_pagamento: z.string().min(1),
   parcelas: numericPositiveInt.nullable().optional(),
   desconto: numericNonNegative.optional().default(0),
+  frete: numericNonNegative.optional().default(0),
   itens: z.array(VendaItemSchema).min(1)
 });
 
+// VendaUpdate aceita `admin_credentials` para o fluxo de elevação no
+// cancelamento (handler valida bcrypt server-side, ver vendas.js).
 const VendaUpdateSchema = z.object({
   forma_pagamento: z.string().optional(),
   status: z.enum(['finalizada', 'cancelada']).optional(),
   usuario_id: numericPositiveInt.optional(),
-  motivo_cancelamento: z.string().optional()
+  motivo_cancelamento: z.string().optional(),
+  admin_credentials: z.object({
+    login: z.string().min(1),
+    senha: z.string().min(1)
+  }).optional()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -72,6 +82,27 @@ const ProdutoFiscalFields = {
   cofins_cst: optionalDigits(2)
 };
 
+const ProdutoVariacaoSchema = z.object({
+  tamanho: z.string().nullable().optional().default(''),
+  cor: z.string().nullable().optional().default(''),
+  // Coluna `estoque.quantidade` e `estoque.minimo` são INTEGER. SQLite armazena
+  // decimal silenciosamente em coluna INTEGER (type affinity flexível) — então
+  // forçamos int aqui pra evitar drift de "1.5 unidade" no banco.
+  quantidade: numericInt.nonnegative().optional().default(0),
+  minimo: numericInt.nonnegative().optional().default(5),
+  codigo_barras: z.string().nullable().optional()
+});
+
+// Campos gerenciais (não-fiscais) — ver migrations 007/009. Defaults 0 mantêm
+// compat com produtos legados.
+const ProdutoTaxasGerenciaisFields = {
+  taxa_import_pct: numericNonNegative.nullable().optional(),
+  taxa_venda_pct: numericNonNegative.nullable().optional(),
+  frete: numericNonNegative.nullable().optional(),
+  // preco_av: usado SÓ na impressão da etiqueta. Não entra em vendas/CPV.
+  preco_av: numericNonNegative.nullable().optional()
+};
+
 const ProdutoCreateSchema = z.object({
   nome: z.string().min(1),
   descricao: z.string().nullable().optional(),
@@ -80,8 +111,10 @@ const ProdutoCreateSchema = z.object({
   categoria_id: numericPositiveInt.nullable().optional(),
   codigo_barras: z.string().nullable().optional(),
   num_variacoes: numericPositiveInt.optional().default(1),
+  variacoes: z.array(ProdutoVariacaoSchema).min(1).optional(),
   usuario_id: numericPositiveInt.nullable().optional(),
-  ...ProdutoFiscalFields
+  ...ProdutoFiscalFields,
+  ...ProdutoTaxasGerenciaisFields
 });
 
 const ProdutoUpdateSchema = z.object({
@@ -93,7 +126,8 @@ const ProdutoUpdateSchema = z.object({
   codigo_barras: z.string().nullable().optional(),
   ativo: z.union([z.literal(0), z.literal(1), z.boolean()]).optional(),
   usuario_id: numericPositiveInt.optional(),
-  ...ProdutoFiscalFields
+  ...ProdutoFiscalFields,
+  ...ProdutoTaxasGerenciaisFields
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -187,6 +221,7 @@ const ClienteCreateSchema = z.object({
   telefone: z.string().nullable().optional().default(''),
   email: z.string().nullable().optional().default(''),
   endereco: z.string().nullable().optional().default(''),
+  data_nascimento: z.string().nullable().optional(),
   criado_por_usuario_id: numericPositiveInt.nullable().optional()
 });
 
@@ -195,7 +230,8 @@ const ClienteUpdateSchema = z.object({
   cpf: z.string().nullable().optional(),
   telefone: z.string().nullable().optional(),
   email: z.string().nullable().optional(),
-  endereco: z.string().nullable().optional()
+  endereco: z.string().nullable().optional(),
+  data_nascimento: z.string().nullable().optional()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -231,7 +267,10 @@ const DespesaCreateSchema = z.object({
   valor: numericNonNegative.optional().default(0),
   categoria_id: numericPositiveInt.nullable().optional(),
   recorrencia: z.string().nullable().optional().default('nenhuma'),
-  vencimento: z.string().nullable().optional()
+  vencimento: z.string().nullable().optional(),
+  // origem_id liga ocorrência gerada à despesa-matriz; só usado internamente
+  // pela materialização. Aceitamos no schema pra eventual uso de admin/scripts.
+  origem_id: numericPositiveInt.nullable().optional()
 });
 
 const DespesaUpdateSchema = z.object({
@@ -239,29 +278,84 @@ const DespesaUpdateSchema = z.object({
   valor: numericNonNegative.optional(),
   categoria_id: numericPositiveInt.nullable().optional(),
   recorrencia: z.string().nullable().optional(),
-  vencimento: z.string().nullable().optional()
+  vencimento: z.string().nullable().optional(),
+  origem_id: numericPositiveInt.nullable().optional()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Usuários
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Cargos válidos do sistema. Cobertos pelo frontend (`Usuarios.jsx` <select>)
+// e pelos checks de UI (`user.cargo === 'admin'`/`'vendedor'`). Schema rejeita
+// qualquer string fora — fecha vetor de mass-assignment de cargos arbitrários.
+const CARGOS_VALIDOS = ['admin', 'gerente', 'vendedor', 'caixa'];
+const cargoSchema = z.enum(CARGOS_VALIDOS);
+
+// Senha mínima de 8 caracteres (Fase 3). Não força complexidade adicional
+// — pode ser revisitado quando virar multi-loja/rede.
+const SENHA_MIN = 8;
+const senhaSchema = z.string().min(SENHA_MIN, `Senha deve ter pelo menos ${SENHA_MIN} caracteres`);
+
 const UsuarioCreateSchema = z.object({
   nome: z.string().min(1),
   login: z.string().min(1),
-  senha: z.string().min(1),
-  cargo: z.string().nullable().optional().default('caixa'),
+  senha: senhaSchema,
+  cargo: cargoSchema.optional().default('caixa'),
   comissao: numericNonNegative.optional().default(0)
 });
 
 const UsuarioUpdateSchema = z.object({
   nome: z.string().min(1).optional(),
   login: z.string().min(1).optional(),
-  senha: z.string().optional(),
-  cargo: z.string().nullable().optional(),
+  senha: senhaSchema.optional(),
+  cargo: cargoSchema.optional(),
   comissao: numericNonNegative.optional(),
   ativo: z.union([z.literal(0), z.literal(1), z.boolean()]).optional()
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NFC-e
+// ─────────────────────────────────────────────────────────────────────────────
+
+const EmitirNFCeSchema = z.object({
+  venda_id: numericPositiveInt,
+  usuario_id: numericPositiveInt.nullable().optional()
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Formas de pagamento
+// ─────────────────────────────────────────────────────────────────────────────
+
+const FormaPagamentoCreateSchema = z.object({
+  nome: z.string().min(1).max(60),
+  ativa: z.union([z.literal(0), z.literal(1), z.boolean()]).optional(),
+  ordem: z.coerce.number().int().nonnegative().optional()
+});
+const FormaPagamentoUpdateSchema = FormaPagamentoCreateSchema.partial();
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Promoções — `tipo` é string livre (frontend policia via <select>) para não
+// quebrar dados legados. Comprimento limitado como sanidade.
+// ─────────────────────────────────────────────────────────────────────────────
+
+const PromocaoRegraSchema = z.object({
+  produto_id: numericPositiveInt.nullable().optional(),
+  categoria_id: numericPositiveInt.nullable().optional()
+});
+
+const PromocaoCreateSchema = z.object({
+  nome: z.string().min(1).max(120),
+  tipo: z.string().min(1).max(40),
+  valor: numericNonNegative,
+  inicio: z.string().nullable().optional(),
+  fim: z.string().nullable().optional(),
+  aplicavel_a: z.string().max(40).nullable().optional(),
+  ativa: z.union([z.literal(0), z.literal(1), z.boolean()]).optional(),
+  regras: z.array(PromocaoRegraSchema).optional().default([])
+});
+
+const PromocaoUpdateSchema = PromocaoCreateSchema.partial();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Configurações — aceita dicionário flexível chave→string. Chaves são livres
@@ -271,6 +365,27 @@ const UsuarioUpdateSchema = z.object({
 
 const ConfiguracoesPutSchema = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))
   .refine(obj => Object.keys(obj).length > 0, 'Payload vazio');
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Query strings — formatos de data em filtros de relatórios e listagens. Usa
+// .passthrough() para não bloquear outros parâmetros (forma_pagamento, tipo,
+// limit etc.) que cada rota interpreta livremente.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Regex mais estrita que `\d{4}-\d{2}-\d{2}`: mês 01-12 e dia 01-31. Bloqueia
+// valores impossíveis (2026-13-99) sem custo de Date.parse. Não pega "30 de
+// fevereiro" — aceita-se essa folga em troca de implementação simples.
+const dateString = z.string().regex(
+  /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,
+  'esperado formato YYYY-MM-DD'
+);
+const DateRangeQuerySchema = z.object({
+  inicio: dateString.optional(),
+  fim: dateString.optional(),
+  data: dateString.optional(),
+  data_inicio: dateString.optional(),
+  data_fim: dateString.optional()
+}).passthrough();
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Helper de middleware: aplica schema em `req.body`, responde 400 se falhar.
@@ -293,13 +408,35 @@ function validate(schema) {
   };
 }
 
+// Versão para validar `req.query` em GETs. Só responde 400 — não substitui
+// req.query (Express define como objeto frozen em algumas versões e só queremos
+// barrar entrada inválida, sem mudar o shape lido pelos handlers).
+function validateQuery(schema) {
+  return (req, res, next) => {
+    const parsed = schema.safeParse(req.query);
+    if (!parsed.success) {
+      const first = parsed.error.issues[0];
+      const field = first.path.join('.');
+      return res.status(400).json({
+        error: field ? `query ${field}: ${first.message}` : first.message,
+        issues: parsed.error.issues
+      });
+    }
+    next();
+  };
+}
+
 module.exports = {
   validate,
+  validateQuery,
+  DateRangeQuerySchema,
+  CARGOS_VALIDOS,
   VendaItemSchema,
   VendaCreateSchema,
   VendaUpdateSchema,
   ProdutoCreateSchema,
   ProdutoUpdateSchema,
+  ProdutoVariacaoSchema,
   EstoqueMovimentacaoSchema,
   EstoqueCreateSchema,
   EstoqueUpdateSchema,
@@ -318,5 +455,11 @@ module.exports = {
   DespesaUpdateSchema,
   UsuarioCreateSchema,
   UsuarioUpdateSchema,
-  ConfiguracoesPutSchema
+  ConfiguracoesPutSchema,
+  EmitirNFCeSchema,
+  FormaPagamentoCreateSchema,
+  FormaPagamentoUpdateSchema,
+  PromocaoCreateSchema,
+  PromocaoUpdateSchema,
+  PromocaoRegraSchema
 };

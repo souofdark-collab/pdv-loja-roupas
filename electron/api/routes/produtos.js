@@ -1,5 +1,6 @@
 const express = require('express');
 const { validate, ProdutoCreateSchema, ProdutoUpdateSchema } = require('../validation');
+const { makeAuthMiddleware } = require('../auth-middleware');
 
 // Campos fiscais propagados em POST/PUT — Fase 1 NFC-e. Lista canônica para
 // evitar dispersão entre rotas conforme a feature evolui.
@@ -8,6 +9,15 @@ const PRODUTO_FISCAL_KEYS = [
   'csosn', 'unidade_comercial', 'pis_cst', 'cofins_cst'
 ];
 
+// NCM padrão (vestuário) aplicado quando o produto não tem NCM preenchido.
+// Backfill de produtos legados em migration 015.
+const DEFAULT_NCM = '62111200';
+
+// Campos gerenciais (migrations 007 e 009). Numéricos com default 0 quando
+// ausentes no body (não confundir com fiscais que aceitam null).
+// preco_av (009) é usado SÓ na etiqueta — handler propaga igual aos outros.
+const PRODUTO_TAXAS_KEYS = ['taxa_import_pct', 'taxa_venda_pct', 'frete', 'preco_av'];
+
 // Empty-string → null para colunas fiscais que vêm vazias do form quando
 // o usuário não preencheu. Mantém defaults do schema para campos ausentes.
 function pickFiscal(body) {
@@ -15,13 +25,27 @@ function pickFiscal(body) {
   for (const key of PRODUTO_FISCAL_KEYS) {
     if (body[key] === undefined) continue;
     const v = body[key];
-    out[key] = (v === '' ? null : v);
+    // NCM vazio cai no default; demais fiscais vazios viram null.
+    out[key] = (v === '' ? (key === 'ncm' ? DEFAULT_NCM : null) : v);
+  }
+  return out;
+}
+
+// Coerção pra colunas numéricas gerenciais. '' / null / undefined viram 0
+// (default da coluna). Valores válidos viram Number.
+function pickTaxas(body) {
+  const out = {};
+  for (const key of PRODUTO_TAXAS_KEYS) {
+    if (body[key] === undefined) continue;
+    const v = body[key];
+    out[key] = (v === '' || v === null) ? 0 : Number(v) || 0;
   }
   return out;
 }
 
 module.exports = (db) => {
   const router = express.Router();
+  const { requireOperador } = makeAuthMiddleware(db);
 
   router.get('/produtos', (req, res) => {
     const produtos = db.select('produtos', { ativo: 1 });
@@ -82,22 +106,43 @@ module.exports = (db) => {
     return `789${Date.now()}${Math.floor(Math.random() * 1e6)}`.slice(0, 16);
   };
 
-  router.post('/produtos', validate(ProdutoCreateSchema), (req, res) => {
-    const { nome, descricao, preco_custo, preco_venda, codigo_barras, num_variacoes, categoria_id, usuario_id: uid } = req.body;
-    const qtd = num_variacoes;
+  router.post('/produtos', requireOperador, validate(ProdutoCreateSchema), (req, res) => {
+    const { nome, descricao, preco_custo, preco_venda, codigo_barras, num_variacoes, variacoes, categoria_id } = req.body;
+    // usuario_id deriva da sessão; cai pra body só em testes legados.
+    const uid = (req.user && req.user.id) || req.body.usuario_id;
+    // Frontend novo manda `variacoes` (array com tamanho/cor/qtd/mínimo/barcode
+    // por linha). Caller legado manda só `num_variacoes` → criamos N entradas
+    // de estoque vazias (compat com fluxo antigo + testes).
+    const linhas = (variacoes && variacoes.length > 0)
+      ? variacoes
+      : Array.from({ length: num_variacoes }, () => ({ tamanho: '', cor: '', quantidade: 0, minimo: 5, codigo_barras: null }));
+    const qtd = linhas.length;
     const now = new Date().toISOString();
     const fiscal = pickFiscal(req.body);
+    // Produto novo sem NCM (campo ausente no body) também recebe o default.
+    if (!fiscal.ncm) fiscal.ncm = DEFAULT_NCM;
+    const taxas = pickTaxas(req.body);
 
-    // Generate and validate all barcodes up-front so we can fail fast before
-    // opening a transaction (barcode conflict → 400, no partial writes).
+    // Resolve barcode de cada linha:
+    // 1. Se a linha trouxe codigo_barras manual, valida e usa.
+    // 2. Senão, na primeira linha cai no `codigo_barras` do form (modelo).
+    // 3. Demais geram automático via genUniqueBarcode (que já popula `usados`).
+    // Conflitos viram 400 antes de abrir transação (fail fast, sem write parcial).
     const usados = new Set();
     const barcodes = [];
     for (let i = 0; i < qtd; i++) {
-      const bc = (i === 0 && codigo_barras) ? codigo_barras : genUniqueBarcode(usados);
-      if (bc) {
-        const dup = barcodeConflict(bc);
-        if (dup) return res.status(400).json({ error: `Código de barras "${bc}" já cadastrado no produto "${dup.nome}"` });
-        usados.add(bc);
+      const linhaBc = linhas[i].codigo_barras;
+      const manual = linhaBc || (i === 0 && codigo_barras) || null;
+      let bc;
+      if (manual) {
+        if (usados.has(manual)) return res.status(400).json({ error: `Código de barras "${manual}" repetido entre as variações` });
+        const dup = barcodeConflict(manual);
+        if (dup) return res.status(400).json({ error: `Código de barras "${manual}" já cadastrado no produto "${dup.nome}"` });
+        usados.add(manual);
+        bc = manual;
+      } else {
+        // genUniqueBarcode já checa conflito e adiciona em `usados`.
+        bc = genUniqueBarcode(usados);
       }
       barcodes.push(bc);
     }
@@ -105,18 +150,25 @@ module.exports = (db) => {
     // All inserts in one transaction: if any fails the whole batch rolls back.
     const commitBatch = db.transaction(() => {
       const ids = [];
-      for (const bc of barcodes) {
+      for (let i = 0; i < qtd; i++) {
+        const bc = barcodes[i];
+        const v = linhas[i];
         const result = db.insert('produtos', {
           nome, descricao: descricao || '',
           preco_custo: preco_custo || 0, preco_venda: preco_venda || 0,
           codigo_barras: bc, categoria_id: categoria_id || null,
           ativo: 1, criado_em: now,
-          ...fiscal
+          ...fiscal,
+          ...taxas
         });
         const produtoId = result.lastInsertRowid;
         db.insert('estoque', {
-          produto_id: produtoId, tamanho: '', cor: '',
-          quantidade: 0, minimo: 5, codigo_barras: bc
+          produto_id: produtoId,
+          tamanho: v.tamanho || '',
+          cor: v.cor || '',
+          quantidade: Number(v.quantidade) || 0,
+          minimo: Number.isFinite(Number(v.minimo)) ? Number(v.minimo) : 5,
+          codigo_barras: bc
         });
         ids.push(produtoId);
       }
@@ -136,8 +188,9 @@ module.exports = (db) => {
     res.json({ ids: created, count: qtd, nome });
   });
 
-  router.put('/produtos/:id', validate(ProdutoUpdateSchema), (req, res) => {
-    const { nome, descricao, preco_custo, preco_venda, codigo_barras, categoria_id, ativo, usuario_id } = req.body;
+  router.put('/produtos/:id', requireOperador, validate(ProdutoUpdateSchema), (req, res) => {
+    const { nome, descricao, preco_custo, preco_venda, codigo_barras, categoria_id, ativo } = req.body;
+    const usuario_id = (req.user && req.user.id) || req.body.usuario_id;
     if (codigo_barras) {
       const dup = barcodeConflict(codigo_barras, Number(req.params.id));
       if (dup) return res.status(400).json({ error: `Código de barras já cadastrado no produto "${dup.nome}"` });
@@ -174,14 +227,15 @@ module.exports = (db) => {
     }
     if (ativo !== undefined) updateData.ativo = typeof ativo === 'boolean' ? (ativo ? 1 : 0) : ativo;
     Object.assign(updateData, pickFiscal(req.body));
+    Object.assign(updateData, pickTaxas(req.body));
     db.update('produtos', req.params.id, updateData);
     res.json(db.findOne('produtos', { id: Number(req.params.id) }));
   });
 
-  router.delete('/produtos/:id', (req, res) => {
+  router.delete('/produtos/:id', requireOperador, (req, res) => {
     const p = db.findOne('produtos', { id: Number(req.params.id) });
     db.update('produtos', req.params.id, { ativo: 0 });
-    const uid = req.body?.usuario_id;
+    const uid = (req.user && req.user.id) || req.body?.usuario_id;
     if (p) {
       db.insert('log_acoes', {
         usuario_id: uid || null,

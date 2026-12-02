@@ -1,4 +1,5 @@
 const express = require('express');
+const { validate, ClienteCreateSchema, ClienteUpdateSchema } = require('../validation');
 
 module.exports = (db) => {
   const router = express.Router();
@@ -23,16 +24,22 @@ module.exports = (db) => {
     res.json(cliente);
   });
 
-  router.post('/clientes', (req, res) => {
-    const { nome, cpf, telefone, email, endereco, criado_por_usuario_id } = req.body;
-    const result = db.insert('clientes', { nome, cpf: cpf || '', telefone: telefone || '', email: email || '', endereco: endereco || '', criado_por_usuario_id: criado_por_usuario_id || null, criado_em: new Date().toISOString() });
+  router.post('/clientes', validate(ClienteCreateSchema), (req, res) => {
+    const { nome, cpf, telefone, email, endereco, data_nascimento, criado_por_usuario_id } = req.body;
+    const result = db.insert('clientes', { nome, cpf: cpf || '', telefone: telefone || '', email: email || '', endereco: endereco || '', data_nascimento: data_nascimento || null, criado_por_usuario_id: criado_por_usuario_id || null, criado_em: new Date().toISOString() });
     res.json({ id: result.lastInsertRowid, ...req.body });
   });
 
-  router.put('/clientes/:id', (req, res) => {
-    const { nome, cpf, telefone, email, endereco } = req.body;
-    db.update('clientes', req.params.id, { nome, cpf: cpf || '', telefone: telefone || '', email: email || '', endereco: endereco || '' });
-    res.json({ id: Number(req.params.id), ...req.body });
+  router.put('/clientes/:id', validate(ClienteUpdateSchema), (req, res) => {
+    const updates = {};
+    for (const k of ['nome', 'cpf', 'telefone', 'email', 'endereco']) {
+      if (req.body[k] !== undefined) updates[k] = req.body[k] || '';
+    }
+    if (req.body.data_nascimento !== undefined) {
+      updates.data_nascimento = req.body.data_nascimento || null;
+    }
+    db.update('clientes', req.params.id, updates);
+    res.json({ id: Number(req.params.id), ...updates });
   });
 
   router.delete('/clientes/:id', (req, res) => {

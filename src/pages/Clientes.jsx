@@ -1,290 +1,485 @@
-import React, { useEffect, useState } from 'react';
-import { exportPDF } from '../utils/pdfExport';
+import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
+import { exportPDF } from '../utils/pdfExport';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export default function Clientes({ user }) {
-  const [clientes, setClientes] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({ nome: '', cpf: '', telefone: '', email: '', endereco: '' });
-  const [search, setSearch] = useState('');
-  const [selectedCliente, setSelectedCliente] = useState(null);
-  const [historico, setHistorico] = useState([]);
-  const [showHistorico, setShowHistorico] = useState(false);
-  const [fiadoModal, setFiadoModal] = useState(null);
-  const [fiadoResumo, setFiadoResumo] = useState([]);
-  const [pagamentoForm, setPagamentoForm] = useState(null);
-  const isVendedor = user && user.cargo === 'vendedor';
-  const { showAlert, askConfirm, modalEl } = useModal();
-
+  const [l, f] = useState([]);
+  const [h, y] = useState(false);
+  const [p, j] = useState(null);
+  const [g, m] = useState({
+    nome: '',
+    cpf: '',
+    telefone: '',
+    email: '',
+    endereco: '',
+    data_nascimento: '',
+  });
+  const [a, s] = useState('');
+  const [d, u] = useState(null);
+  const [v, w] = useState([]);
+  const [_, P] = useState(false);
+  const [k, A] = useState(null);
+  const [$, ee] = useState([]);
+  const [J, z] = useState(null);
+  const T = user && user.cargo === 'vendedor';
+  const { showAlert, askConfirm, withLoading, modalEl } = useModal();
+  useEscapeKey(h, () => {
+    y(false);
+    j(null);
+  });
+  useEscapeKey(_, () => P(false));
+  useEscapeKey(!!k, () => A(null));
+  useEscapeKey(!!J, () => z(null));
   useEffect(() => {
-    loadData();
+    G();
   }, []);
-
-  const loadData = () => {
-    window.api.get('/api/clientes').then(setClientes);
+  const G = () => {
+    window.api.get('/api/clientes').then(f);
   };
-
-  const handleOpenForm = (cliente = null) => {
-    if (cliente) {
-      if (isVendedor && cliente.criado_por_usuario_id !== user.id) {
+  const te = (Z = null) => {
+    if (Z) {
+      if (T && Z.criado_por_usuario_id !== user.id) {
         showAlert('Você só pode editar clientes criados por você.');
         return;
       }
-      setEditingId(cliente.id);
-      setForm({
-        nome: cliente.nome,
-        cpf: cliente.cpf || '',
-        telefone: cliente.telefone || '',
-        email: cliente.email || '',
-        endereco: cliente.endereco || ''
+      j(Z.id);
+      m({
+        nome: Z.nome,
+        cpf: Z.cpf || '',
+        telefone: Z.telefone || '',
+        email: Z.email || '',
+        endereco: Z.endereco || '',
+        data_nascimento: Z.data_nascimento || '',
       });
     } else {
-      setEditingId(null);
-      setForm({ nome: '', cpf: '', telefone: '', email: '', endereco: '' });
+      j(null);
+      m({
+        nome: '',
+        cpf: '',
+        telefone: '',
+        email: '',
+        endereco: '',
+        data_nascimento: '',
+      });
     }
-    setShowForm(true);
+    y(true);
   };
-
-  // Format CPF/CNPJ: auto based on length
-  const formatCPF = (value) => {
-    const digits = value.replace(/\D/g, '').slice(0, 14);
-    if (digits.length <= 11) {
-      if (digits.length <= 3) return digits;
-      if (digits.length <= 6) return `${digits.slice(0, 3)}.${digits.slice(3)}`;
-      if (digits.length <= 9) return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6)}`;
-      return `${digits.slice(0, 3)}.${digits.slice(3, 6)}.${digits.slice(6, 9)}-${digits.slice(9)}`;
-    }
-    return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
+  const oe = (Z) => {
+    const se = Z.replace(/\D/g, '').slice(0, 14);
+    return se.length <= 11
+      ? se.length <= 3
+        ? se
+        : se.length <= 6
+          ? `${se.slice(0, 3)}.${se.slice(3)}`
+          : se.length <= 9
+            ? `${se.slice(0, 3)}.${se.slice(3, 6)}.${se.slice(6)}`
+            : `${se.slice(0, 3)}.${se.slice(3, 6)}.${se.slice(6, 9)}-${se.slice(9)}`
+      : `${se.slice(0, 2)}.${se.slice(2, 5)}.${se.slice(5, 8)}/${se.slice(8, 12)}-${se.slice(12)}`;
   };
-
-  // Format phone: (XX) XXXXX-XXXX
-  const formatPhone = (value) => {
-    const digits = value.replace(/\D/g, '').slice(0, 11);
-    if (digits.length <= 2) return digits.length ? `(${digits}` : '';
-    if (digits.length <= 7) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
-    return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  const X = (Z) => {
+    const se = Z.replace(/\D/g, '').slice(0, 11);
+    return se.length <= 2
+      ? se.length
+        ? `(${se}`
+        : ''
+      : se.length <= 7
+        ? `(${se.slice(0, 2)}) ${se.slice(2)}`
+        : `(${se.slice(0, 2)}) ${se.slice(2, 7)}-${se.slice(7)}`;
   };
-
-  const handleCPFChange = (val) => {
-    setForm({ ...form, cpf: formatCPF(val) });
+  const fe = (Z) => {
+    m({
+      ...g,
+      cpf: oe(Z),
+    });
   };
-
-  const handlePhoneChange = (val) => {
-    setForm({ ...form, telefone: formatPhone(val) });
+  const ie = (Z) => {
+    m({
+      ...g,
+      telefone: X(Z),
+    });
   };
-
-  const validateCPF = (cpfStr) => {
-    const d = (cpfStr || '').replace(/\D/g, '');
-    if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
-    const calc = (len) => {
-      let s = 0;
-      for (let i = 0; i < len; i++) s += Number(d[i]) * (len + 1 - i);
-      const r = (s * 10) % 11;
-      return r === 10 ? 0 : r;
+  const K = (Z) => {
+    const se = (Z || '').replace(/\D/g, '');
+    if (se.length !== 11 || /^(\d)\1{10}$/.test(se)) return false;
+    const Oe = (Ae) => {
+      let $e = 0;
+      for (let Q = 0; Q < Ae; Q++) $e += Number(se[Q]) * (Ae + 1 - Q);
+      const qe = ($e * 10) % 11;
+      return qe === 10 ? 0 : qe;
     };
-    return calc(9) === Number(d[9]) && calc(10) === Number(d[10]);
+    return Oe(9) === Number(se[9]) && Oe(10) === Number(se[10]);
   };
-
-  const validateCNPJ = (cnpjStr) => {
-    const d = (cnpjStr || '').replace(/\D/g, '');
-    if (d.length !== 14 || /^(\d)\1{13}$/.test(d)) return false;
-    const calc = (len) => {
-      const weights = len === 12 ? [5,4,3,2,9,8,7,6,5,4,3,2] : [6,5,4,3,2,9,8,7,6,5,4,3,2];
-      let s = 0;
-      for (let i = 0; i < len; i++) s += Number(d[i]) * weights[i];
-      const r = s % 11;
-      return r < 2 ? 0 : 11 - r;
+  const V = (Z) => {
+    const se = (Z || '').replace(/\D/g, '');
+    if (se.length !== 14 || /^(\d)\1{13}$/.test(se)) return false;
+    const Oe = (Ae) => {
+      const $e = Ae === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+      let qe = 0;
+      for (let R = 0; R < Ae; R++) qe += Number(se[R]) * $e[R];
+      const Q = qe % 11;
+      return Q < 2 ? 0 : 11 - Q;
     };
-    return calc(12) === Number(d[12]) && calc(13) === Number(d[13]);
+    return Oe(12) === Number(se[12]) && Oe(13) === Number(se[13]);
   };
-
-  const validateDoc = (docStr) => {
-    const d = (docStr || '').replace(/\D/g, '');
-    if (!d) return true;
-    if (d.length === 11) return validateCPF(d);
-    if (d.length === 14) return validateCNPJ(d);
-    return false;
+  const ce = (Z) => {
+    const se = (Z || '').replace(/\D/g, '');
+    return se ? (se.length === 11 ? K(se) : se.length === 14 ? V(se) : false) : true;
   };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (form.cpf && !validateDoc(form.cpf)) {
+  const L = async (Z) => {
+    if ((Z.preventDefault(), g.cpf && !ce(g.cpf))) {
       showAlert('CPF/CNPJ inválido. Verifique os dígitos.');
       return;
     }
-    if (editingId) {
-      await window.api.put(`/api/clientes/${editingId}`, form);
-    } else {
-      await window.api.post('/api/clientes', { ...form, criado_por_usuario_id: isVendedor ? user.id : null });
-    }
-    setForm({ nome: '', cpf: '', telefone: '', email: '', endereco: '' });
-    setShowForm(false);
-    setEditingId(null);
-    loadData();
+    await withLoading('Salvando cliente...', () =>
+      p
+        ? window.api.put(`/api/clientes/${p}`, g)
+        : window.api.post('/api/clientes', {
+            ...g,
+            criado_por_usuario_id: T ? user.id : null,
+          }),
+    );
+    m({
+      nome: '',
+      cpf: '',
+      telefone: '',
+      email: '',
+      endereco: '',
+      data_nascimento: '',
+    });
+    y(false);
+    j(null);
+    G();
   };
-
-  const handleDelete = async (id) => {
-    if (isVendedor) {
+  const ae = async (Z) => {
+    if (T) {
       showAlert('Vendedores não podem excluir clientes.');
       return;
     }
     askConfirm('Excluir este cliente?', async () => {
-      await window.api.delete(`/api/clientes/${id}`);
-      loadData();
+      await window.api.delete(`/api/clientes/${Z}`);
+      G();
     });
   };
-
-  const handleVerHistorico = async (cliente) => {
-    setSelectedCliente(cliente);
-    const vendas = await window.api.get(`/api/vendas`);
-    const vendasCliente = vendas
-      .filter(v => v.cliente_id === cliente.id)
-      .sort((a, b) => new Date(b.data) - new Date(a.data));
-    // Load items for each sale
-    const vendasComItens = await Promise.all(vendasCliente.map(async v => {
-      const detail = await window.api.get(`/api/vendas/${v.id}`);
-      return detail;
-    }));
-    setHistorico(vendasComItens);
-    setShowHistorico(true);
+  const de = async (Z) => {
+    u(Z);
+    const Oe = (await window.api.get('/api/vendas'))
+      .filter(($e) => $e.cliente_id === Z.id)
+      .sort(($e, qe) => new Date(qe.data) - new Date($e.data));
+    const Ae = await Promise.all(Oe.map(async ($e) => await window.api.get(`/api/vendas/${$e.id}`)));
+    w(Ae);
+    P(true);
   };
-
-  const formatCurrency = (v) => `R$ ${Number(v).toFixed(2)}`;
-  const totalGasto = historico.filter(v => v.status !== 'cancelada').reduce((s, v) => s + Number(v.total), 0);
-
-  const openFiado = async (cliente) => {
-    setSelectedCliente(cliente);
-    const res = await window.api.get(`/api/fiado/cliente/${cliente.id}`);
-    setFiadoResumo(res.vendas || []);
-    setFiadoModal(cliente);
+  const Se = (Z) => `R$ ${Number(Z).toFixed(2)}`;
+  const N = v.filter((Z) => Z.status !== 'cancelada').reduce((Z, se) => Z + Number(se.total), 0);
+  const W = async (Z) => {
+    u(Z);
+    const se = await window.api.get(`/api/fiado/cliente/${Z.id}`);
+    ee(se.vendas || []);
+    A(Z);
   };
-
-  const pagarFiado = async () => {
-    if (!pagamentoForm) return;
-    const valor = Number(pagamentoForm.valor);
-    if (!valor || valor <= 0) { showAlert('Valor inválido'); return; }
+  const be = async () => {
+    if (!J) return;
+    const Z = Number(J.valor);
+    if (!Z || Z <= 0) {
+      showAlert('Valor inválido');
+      return;
+    }
     try {
-      await window.api.post('/api/fiado/pagamento', {
-        venda_id: pagamentoForm.venda_id,
-        valor,
-        forma_pagamento: pagamentoForm.forma_pagamento || 'dinheiro',
-        usuario_id: user?.id,
-        observacao: pagamentoForm.observacao || ''
-      });
-      setPagamentoForm(null);
-      if (selectedCliente) {
-        const res = await window.api.get(`/api/fiado/cliente/${selectedCliente.id}`);
-        setFiadoResumo(res.vendas || []);
+      if (
+        (await window.api.post('/api/fiado/pagamento', {
+          venda_id: J.venda_id,
+          valor: Z,
+          forma_pagamento: J.forma_pagamento || 'dinheiro',
+          usuario_id: user?.id,
+          observacao: J.observacao || '',
+        }),
+        z(null),
+        d)
+      ) {
+        const Oe = await window.api.get(`/api/fiado/cliente/${d.id}`);
+        ee(Oe.vendas || []);
       }
-    } catch (err) {
-      showAlert(err.data?.error || 'Erro ao registrar pagamento');
+    } catch (Oe) {
+      showAlert(Oe.data?.error || 'Erro ao registrar pagamento');
     }
   };
-
-  const saldoTotalFiado = fiadoResumo.filter(v => v.status === 'finalizada').reduce((s, v) => s + Number(v.saldo_devedor || 0), 0);
-
-  const exportHistoricoPDF = () => {
-    if (!selectedCliente || !historico.length) return;
-    const headers = ['#', 'Data', 'Produtos', 'Pagamento', 'Status', 'Total'];
-    const rows = [];
-    historico.forEach(v => {
-      const items = (v.itens || []).map(i => `${i.produto_nome} (${i.quantidade}x)`).join(', ');
-      rows.push([
-        `#${v.id}`,
-        new Date(v.data).toLocaleString('pt-BR'),
-        items,
-        v.forma_pagamento,
-        v.status,
-        formatCurrency(v.total)
+  const ge = $.filter((Z) => Z.status === 'finalizada').reduce(
+    (Z, se) => Z + Number(se.saldo_devedor || 0),
+    0,
+  );
+  const ke = () => {
+    if (!d || !v.length) return;
+    const Z = ['#', 'Data', 'Produtos', 'Pagamento', 'Status', 'Total'];
+    const se = [];
+    v.forEach((Oe) => {
+      const Ae = (Oe.itens || []).map(($e) => `${$e.produto_nome} (${$e.quantidade}x)`).join(', ');
+      se.push([
+        `#${Oe.id}`,
+        new Date(Oe.data).toLocaleString('pt-BR'),
+        Ae,
+        Oe.forma_pagamento,
+        Oe.status,
+        Se(Oe.total),
       ]);
     });
     exportPDF({
-      title: `Histórico de Compras - ${selectedCliente.nome}`,
-      headers, data: rows,
-      footer: `${historico.length} compras | Total gasto: ${formatCurrency(totalGasto)}`,
-      filename: `compras-${selectedCliente.nome.replace(/\s+/g, '-').toLowerCase()}-${new Date().toISOString().split('T')[0]}.pdf`
+      title: `Histórico de Compras - ${d.nome}`,
+      headers: Z,
+      data: se,
+      footer: `${v.length} compras | Total gasto: ${Se(N)}`,
+      filename: `compras-${d.nome.replace(/\s+/g, '-').toLowerCase()}-${new Date().toISOString().split('T')[0]}.pdf`,
     });
   };
-
-  const filtered = search
-    ? clientes.filter(c => c.nome.toLowerCase().includes(search.toLowerCase()) || (c.cpf && c.cpf.includes(search)) || (c.telefone && c.telefone.includes(search)))
-    : clientes;
-
+  const Te = a
+    ? l.filter(
+        (Z) =>
+          Z.nome.toLowerCase().includes(a.toLowerCase()) ||
+          (Z.cpf && Z.cpf.includes(a)) ||
+          (Z.telefone && Z.telefone.includes(a)),
+      )
+    : l;
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 24,
+        }}
+      >
         <h1>Clientes</h1>
-        <button className="btn-primary" onClick={() => handleOpenForm()}>
-          {showForm ? 'Cancelar' : '+ Novo Cliente'}
+        <button className="btn-primary" onClick={() => te()}>
+          + Novo Cliente
         </button>
       </div>
-
-      {showForm && (
-        <div className="card" style={{ marginBottom: 24 }}>
-          <h3 style={{ marginBottom: 16 }}>{editingId ? 'Editar Cliente' : 'Novo Cliente'}</h3>
-          <form onSubmit={handleSubmit}>
-            <div className="form-row">
-              <div className="form-group" style={{ flex: 2 }}>
-                <label>Nome *</label>
-                <input type="text" autoComplete="off" value={form.nome} onChange={e => setForm({...form, nome: e.target.value})} required />
+      {h && (
+        <div className="modal-overlay">
+          <div
+            className="modal"
+            onClick={(Z) => Z.stopPropagation()}
+            style={{
+              maxWidth: 760,
+              width: '92vw',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+            }}
+          >
+            <h3
+              style={{
+                marginBottom: 16,
+              }}
+            >
+              {p ? 'Editar Cliente' : 'Novo Cliente'}
+            </h3>
+            <form onSubmit={L}>
+              <div className="form-row">
+                <div
+                  className="form-group"
+                  style={{
+                    flex: 2,
+                  }}
+                >
+                  <label>Nome *</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={g.nome}
+                    onChange={(Z) =>
+                      m({
+                        ...g,
+                        nome: Z.target.value,
+                      })
+                    }
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div className="form-group">
+                  <label>CPF / CNPJ</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={g.cpf}
+                    onChange={(Z) => fe(Z.target.value)}
+                    placeholder="000.000.000-00 ou 00.000.000/0000-00"
+                  />
+                </div>
               </div>
-              <div className="form-group">
-                <label>CPF / CNPJ</label>
-                <input type="text" autoComplete="off" value={form.cpf} onChange={e => handleCPFChange(e.target.value)} placeholder="000.000.000-00 ou 00.000.000/0000-00" />
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Telefone</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={g.telefone}
+                    onChange={(Z) => ie(Z.target.value)}
+                    placeholder="(00) 00000-0000"
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Email</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={g.email}
+                    onChange={(Z) =>
+                      m({
+                        ...g,
+                        email: Z.target.value,
+                      })
+                    }
+                  />
+                </div>
               </div>
-            </div>
-            <div className="form-row">
-              <div className="form-group">
-                <label>Telefone</label>
-                <input type="text" autoComplete="off" value={form.telefone} onChange={e => handlePhoneChange(e.target.value)} placeholder="(00) 00000-0000" />
+              <div className="form-row">
+                <div
+                  className="form-group"
+                  style={{
+                    flex: 2,
+                  }}
+                >
+                  <label>Endereço</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={g.endereco}
+                    onChange={(Z) =>
+                      m({
+                        ...g,
+                        endereco: Z.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Data de Nascimento</label>
+                  <input
+                    type="date"
+                    value={g.data_nascimento}
+                    onChange={(Z) =>
+                      m({
+                        ...g,
+                        data_nascimento: Z.target.value,
+                      })
+                    }
+                  />
+                </div>
               </div>
-              <div className="form-group">
-                <label>Email</label>
-                <input type="text" autoComplete="off" value={form.email} onChange={e => setForm({...form, email: e.target.value})} />
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  justifyContent: 'flex-end',
+                  marginTop: 8,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    y(false);
+                    j(null);
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn-success">
+                  {p ? 'Atualizar Cliente' : 'Salvar Cliente'}
+                </button>
               </div>
-            </div>
-            <div className="form-group">
-              <label>Endereço</label>
-              <input type="text" autoComplete="off" value={form.endereco} onChange={e => setForm({...form, endereco: e.target.value})} />
-            </div>
-            <button type="submit" className="btn-success">{editingId ? 'Atualizar Cliente' : 'Salvar Cliente'}</button>
-          </form>
+            </form>
+          </div>
         </div>
       )}
-
       <div className="card">
         <input
           placeholder="Buscar por nome, CPF ou telefone..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-          style={{ marginBottom: 16 }}
+          value={a}
+          onChange={(Z) => s(Z.target.value)}
+          style={{
+            marginBottom: 16,
+          }}
         />
-        <div style={{ maxHeight: 480, overflowY: 'auto' }}>
+        <div
+          style={{
+            maxHeight: 480,
+            overflowY: 'auto',
+          }}
+        >
           <table>
-            <thead><tr><th>Nome</th><th>CPF</th><th>Telefone</th><th>Email</th><th>Endereço</th><th>Ações</th></tr></thead>
+            <thead>
+              <tr>
+                <th>Nome</th>
+                <th>CPF</th>
+                <th>Telefone</th>
+                <th>Email</th>
+                <th>Nascimento</th>
+                <th>Endereço</th>
+                <th>Ações</th>
+              </tr>
+            </thead>
             <tbody>
-              {filtered.map(c => (
-                <tr key={c.id}>
-                  <td>{c.nome}</td>
-                  <td>{c.cpf || '-'}</td>
-                  <td>{c.telefone || '-'}</td>
-                  <td>{c.email || '-'}</td>
-                  <td>{c.endereco || '-'}</td>
-                  <td style={{ display: 'flex', gap: 4 }}>
-                    <button className="btn-secondary" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => handleVerHistorico(c)}>
+              {Te.map((Z) => (
+                <tr key={Z.id}>
+                  <td>{Z.nome}</td>
+                  <td>{Z.cpf || '-'}</td>
+                  <td>{Z.telefone || '-'}</td>
+                  <td>{Z.email || '-'}</td>
+                  <td>
+                    {Z.data_nascimento
+                      ? new Date(Z.data_nascimento + 'T00:00:00').toLocaleDateString('pt-BR')
+                      : '-'}
+                  </td>
+                  <td>{Z.endereco || '-'}</td>
+                  <td
+                    style={{
+                      display: 'flex',
+                      gap: 4,
+                    }}
+                  >
+                    <button
+                      className="btn-secondary"
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: 12,
+                      }}
+                      onClick={() => de(Z)}
+                    >
                       Ver Compras
                     </button>
-                    <button className="btn-warning" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => openFiado(c)}>
+                    <button
+                      className="btn-warning"
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: 12,
+                      }}
+                      onClick={() => W(Z)}
+                    >
                       Fiado
                     </button>
-                    {(!isVendedor || c.criado_por_usuario_id === user.id) && (
-                      <button className="btn-warning" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => handleOpenForm(c)}>
+                    {(!T || Z.criado_por_usuario_id === user.id) && (
+                      <button
+                        className="btn-warning"
+                        style={{
+                          padding: '4px 10px',
+                          fontSize: 12,
+                        }}
+                        onClick={() => te(Z)}
+                      >
                         Editar
                       </button>
                     )}
-                    {!isVendedor && (
-                      <button className="btn-danger" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => handleDelete(c.id)}>
+                    {!T && (
+                      <button
+                        className="btn-danger"
+                        style={{
+                          padding: '4px 10px',
+                          fontSize: 12,
+                        }}
+                        onClick={() => ae(Z.id)}
+                      >
                         Excluir
                       </button>
                     )}
@@ -293,37 +488,132 @@ export default function Clientes({ user }) {
               ))}
             </tbody>
           </table>
-          {filtered.length === 0 && <p style={{ textAlign: 'center', padding: 20, color: 'var(--text-secondary)' }}>Nenhum cliente encontrado</p>}
+          {Te.length === 0 && (
+            <p
+              style={{
+                textAlign: 'center',
+                padding: 20,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Nenhum cliente encontrado
+            </p>
+          )}
         </div>
       </div>
-
       {modalEl}
-
-      {fiadoModal && (
-        <div className="modal-overlay" onClick={() => { setFiadoModal(null); setPagamentoForm(null); }}>
-          <div className="modal" style={{ maxWidth: 700, width: '90%' }} onClick={e => e.stopPropagation()}>
-            <button className="btn-danger" style={{ position: 'absolute', top: 12, right: 12, padding: '4px 10px' }} onClick={() => { setFiadoModal(null); setPagamentoForm(null); }}>Fechar</button>
-            <h2 style={{ marginBottom: 8 }}>Fiado — {fiadoModal.nome}</h2>
-            <p style={{ fontSize: 14, marginBottom: 16 }}>
-              Saldo total em aberto: <strong style={{ color: saldoTotalFiado > 0 ? 'var(--danger, crimson)' : 'var(--accent)' }}>{formatCurrency(saldoTotalFiado)}</strong>
+      {k && (
+        <div className="modal-overlay">
+          <div
+            className="modal"
+            style={{
+              maxWidth: 700,
+              width: '90%',
+            }}
+            onClick={(Z) => Z.stopPropagation()}
+          >
+            <button
+              className="btn-danger"
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 12,
+                padding: '4px 10px',
+              }}
+              onClick={() => {
+                A(null);
+                z(null);
+              }}
+            >
+              Fechar
+            </button>
+            <h2
+              style={{
+                marginBottom: 8,
+              }}
+            >
+              Fiado — {k.nome}
+            </h2>
+            <p
+              style={{
+                fontSize: 14,
+                marginBottom: 16,
+              }}
+            >
+              Saldo total em aberto:{' '}
+              <strong
+                style={{
+                  color: ge > 0 ? 'var(--danger, crimson)' : 'var(--accent)',
+                }}
+              >
+                {Se(ge)}
+              </strong>
             </p>
-            {fiadoResumo.length === 0 ? (
-              <p style={{ textAlign: 'center', padding: 20, color: 'var(--text-secondary)' }}>Nenhuma venda fiado para este cliente</p>
+            {$.length === 0 ? (
+              <p
+                style={{
+                  textAlign: 'center',
+                  padding: 20,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                Nenhuma venda fiado para este cliente
+              </p>
             ) : (
-              <div style={{ maxHeight: '50vh', overflow: 'auto' }}>
-                <table style={{ fontSize: 13 }}>
-                  <thead><tr><th>Venda</th><th>Data</th><th>Total</th><th>Saldo</th><th>Status</th><th></th></tr></thead>
+              <div
+                style={{
+                  maxHeight: '50vh',
+                  overflow: 'auto',
+                }}
+              >
+                <table
+                  style={{
+                    fontSize: 13,
+                  }}
+                >
+                  <thead>
+                    <tr>
+                      <th>Venda</th>
+                      <th>Data</th>
+                      <th>Total</th>
+                      <th>Saldo</th>
+                      <th>Status</th>
+                      <th />
+                    </tr>
+                  </thead>
                   <tbody>
-                    {fiadoResumo.map(v => (
-                      <tr key={v.id}>
-                        <td>#{v.id}</td>
-                        <td>{new Date(v.data).toLocaleDateString('pt-BR')}</td>
-                        <td>{formatCurrency(v.total)}</td>
-                        <td><strong style={{ color: Number(v.saldo_devedor || 0) > 0 ? 'var(--danger, crimson)' : 'inherit' }}>{formatCurrency(v.saldo_devedor || 0)}</strong></td>
-                        <td>{Number(v.saldo_devedor || 0) <= 0 ? 'quitado' : 'em aberto'}</td>
+                    {$.map((Z) => (
+                      <tr key={Z.id}>
+                        <td>#{Z.id}</td>
+                        <td>{new Date(Z.data).toLocaleDateString('pt-BR')}</td>
+                        <td>{Se(Z.total)}</td>
                         <td>
-                          {Number(v.saldo_devedor || 0) > 0 && v.status === 'finalizada' && (
-                            <button className="btn-primary" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setPagamentoForm({ venda_id: v.id, valor: v.saldo_devedor, forma_pagamento: 'dinheiro', observacao: '' })}>
+                          <strong
+                            style={{
+                              color: Number(Z.saldo_devedor || 0) > 0 ? 'var(--danger, crimson)' : 'inherit',
+                            }}
+                          >
+                            {Se(Z.saldo_devedor || 0)}
+                          </strong>
+                        </td>
+                        <td>{Number(Z.saldo_devedor || 0) <= 0 ? 'quitado' : 'em aberto'}</td>
+                        <td>
+                          {Number(Z.saldo_devedor || 0) > 0 && Z.status === 'finalizada' && (
+                            <button
+                              className="btn-primary"
+                              style={{
+                                padding: '4px 10px',
+                                fontSize: 12,
+                              }}
+                              onClick={() =>
+                                z({
+                                  venda_id: Z.id,
+                                  valor: Z.saldo_devedor,
+                                  forma_pagamento: 'dinheiro',
+                                  observacao: '',
+                                })
+                              }
+                            >
                               Receber
                             </button>
                           )}
@@ -334,17 +624,46 @@ export default function Clientes({ user }) {
                 </table>
               </div>
             )}
-            {pagamentoForm && (
-              <div className="card" style={{ marginTop: 16 }}>
-                <h3 style={{ marginBottom: 12 }}>Receber pagamento — Venda #{pagamentoForm.venda_id}</h3>
+            {J && (
+              <div
+                className="card"
+                style={{
+                  marginTop: 16,
+                }}
+              >
+                <h3
+                  style={{
+                    marginBottom: 12,
+                  }}
+                >
+                  Receber pagamento — Venda #{J.venda_id}
+                </h3>
                 <div className="form-row">
                   <div className="form-group">
                     <label>Valor</label>
-                    <input type="number" step="0.01" value={pagamentoForm.valor} onChange={e => setPagamentoForm({ ...pagamentoForm, valor: e.target.value })} />
+                    <input
+                      type="number"
+                      step="0.01"
+                      value={J.valor}
+                      onChange={(Z) =>
+                        z({
+                          ...J,
+                          valor: Z.target.value,
+                        })
+                      }
+                    />
                   </div>
                   <div className="form-group">
                     <label>Forma</label>
-                    <select value={pagamentoForm.forma_pagamento} onChange={e => setPagamentoForm({ ...pagamentoForm, forma_pagamento: e.target.value })}>
+                    <select
+                      value={J.forma_pagamento}
+                      onChange={(Z) =>
+                        z({
+                          ...J,
+                          forma_pagamento: Z.target.value,
+                        })
+                      }
+                    >
                       <option value="dinheiro">Dinheiro</option>
                       <option value="pix">PIX</option>
                       <option value="debito">Débito</option>
@@ -354,60 +673,185 @@ export default function Clientes({ user }) {
                 </div>
                 <div className="form-group">
                   <label>Observação</label>
-                  <input type="text" value={pagamentoForm.observacao} onChange={e => setPagamentoForm({ ...pagamentoForm, observacao: e.target.value })} />
+                  <input
+                    type="text"
+                    value={J.observacao}
+                    onChange={(Z) =>
+                      z({
+                        ...J,
+                        observacao: Z.target.value,
+                      })
+                    }
+                  />
                 </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button className="btn-secondary" onClick={() => setPagamentoForm(null)}>Cancelar</button>
-                  <button className="btn-primary" onClick={pagarFiado}>Confirmar Pagamento</button>
+                <div
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                  }}
+                >
+                  <button className="btn-secondary" onClick={() => z(null)}>
+                    Cancelar
+                  </button>
+                  <button className="btn-primary" onClick={be}>
+                    Confirmar Pagamento
+                  </button>
                 </div>
               </div>
             )}
           </div>
         </div>
       )}
-
-      {/* Historico de Compras Modal */}
-      {showHistorico && selectedCliente && (
-        <div className="modal-overlay" onClick={() => setShowHistorico(false)}>
-          <div className="modal" style={{ maxWidth: 900, width: '90%' }} onClick={e => e.stopPropagation()}>
-            <button className="btn-danger" style={{ position: 'absolute', top: 12, right: 12, padding: '4px 10px', zIndex: 1 }} onClick={() => setShowHistorico(false)}>Fechar</button>
-            <h2 style={{ marginBottom: 8 }}>Histórico de Compras - {selectedCliente.nome}</h2>
-            <button className="btn-secondary" onClick={exportHistoricoPDF} style={{ position: 'absolute', top: 12, right: 90, padding: '4px 10px', zIndex: 1, fontSize: 12 }}>Exportar PDF</button>
-            <p style={{ fontSize: 14, color: 'var(--text-secondary)', marginBottom: 16 }}>
-              {historico.length} vendas | Total gasto: <strong style={{ color: 'var(--accent)' }}>{formatCurrency(totalGasto)}</strong>
+      {_ && d && (
+        <div className="modal-overlay">
+          <div
+            className="modal"
+            style={{
+              maxWidth: 900,
+              width: '90%',
+            }}
+            onClick={(Z) => Z.stopPropagation()}
+          >
+            <button
+              className="btn-danger"
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 12,
+                padding: '4px 10px',
+                zIndex: 1,
+              }}
+              onClick={() => P(false)}
+            >
+              Fechar
+            </button>
+            <h2
+              style={{
+                marginBottom: 8,
+              }}
+            >
+              Histórico de Compras - {d.nome}
+            </h2>
+            <button
+              className="btn-secondary"
+              onClick={ke}
+              style={{
+                position: 'absolute',
+                top: 12,
+                right: 90,
+                padding: '4px 10px',
+                zIndex: 1,
+                fontSize: 12,
+              }}
+            >
+              Exportar PDF
+            </button>
+            <p
+              style={{
+                fontSize: 14,
+                color: 'var(--text-secondary)',
+                marginBottom: 16,
+              }}
+            >
+              {v.length} vendas | Total gasto:{' '}
+              <strong
+                style={{
+                  color: 'var(--accent)',
+                }}
+              >
+                {Se(N)}
+              </strong>
             </p>
-
-            <div style={{ maxHeight: '60vh', overflow: 'auto' }}>
-              {historico.length === 0 ? (
-                <p style={{ textAlign: 'center', padding: 20, color: 'var(--text-secondary)' }}>Nenhuma compra registrada</p>
+            <div
+              style={{
+                maxHeight: '60vh',
+                overflow: 'auto',
+              }}
+            >
+              {v.length === 0 ? (
+                <p
+                  style={{
+                    textAlign: 'center',
+                    padding: 20,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Nenhuma compra registrada
+                </p>
               ) : (
-                historico.map(v => (
-                  <div key={v.id} className="card" style={{ marginBottom: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
+                v.map((Z) => (
+                  <div
+                    key={Z.id}
+                    className="card"
+                    style={{
+                      marginBottom: 12,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        marginBottom: 8,
+                      }}
+                    >
                       <div>
-                        <strong>Venda #{v.id}</strong> - {new Date(v.data).toLocaleString('pt-BR')}
+                        <strong>Venda #{Z.id}</strong> - {new Date(Z.data).toLocaleString('pt-BR')}
                       </div>
-                      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <span className={`badge ${v.status === 'finalizada' ? 'badge-success' : v.status === 'cancelada' ? 'badge-danger' : 'badge-warning'}`}>
-                          {v.status}
+                      <div
+                        style={{
+                          display: 'flex',
+                          gap: 8,
+                          alignItems: 'center',
+                        }}
+                      >
+                        <span
+                          className={`badge ${Z.status === 'finalizada' ? 'badge-success' : Z.status === 'cancelada' ? 'badge-danger' : 'badge-warning'}`}
+                        >
+                          {Z.status}
                         </span>
-                        <strong style={{ color: 'var(--accent)' }}>{formatCurrency(v.total)}</strong>
+                        <strong
+                          style={{
+                            color: 'var(--accent)',
+                          }}
+                        >
+                          {Se(Z.total)}
+                        </strong>
                       </div>
                     </div>
-                    <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 4 }}>
-                      Pagamento: {v.forma_pagamento}
+                    <p
+                      style={{
+                        fontSize: 12,
+                        color: 'var(--text-secondary)',
+                        marginBottom: 4,
+                      }}
+                    >
+                      Pagamento: {Z.forma_pagamento}
                     </p>
-                    <table style={{ fontSize: 13 }}>
-                      <thead><tr><th>Produto</th><th>Qtd</th><th>Preço</th><th>Total</th></tr></thead>
+                    <table
+                      style={{
+                        fontSize: 13,
+                      }}
+                    >
+                      <thead>
+                        <tr>
+                          <th>Produto</th>
+                          <th>Qtd</th>
+                          <th>Preço</th>
+                          <th>Total</th>
+                        </tr>
+                      </thead>
                       <tbody>
-                        {v.itens && v.itens.map(item => (
-                          <tr key={item.id}>
-                            <td>{item.produto_nome} {item.tamanho && `(${item.tamanho}/${item.cor})`}</td>
-                            <td>{item.quantidade}</td>
-                            <td>{formatCurrency(item.preco_unitario)}</td>
-                            <td>{formatCurrency(item.quantidade * item.preco_unitario)}</td>
-                          </tr>
-                        ))}
+                        {Z.itens &&
+                          Z.itens.map((se) => (
+                            <tr key={se.id}>
+                              <td>
+                                {se.produto_nome} {se.tamanho && `(${se.tamanho}/${se.cor})`}
+                              </td>
+                              <td>{se.quantidade}</td>
+                              <td>{Se(se.preco_unitario)}</td>
+                              <td>{Se(se.quantidade * se.preco_unitario)}</td>
+                            </tr>
+                          ))}
                       </tbody>
                     </table>
                   </div>

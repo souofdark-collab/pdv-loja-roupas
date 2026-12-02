@@ -4,38 +4,51 @@ import { buildApp, freshTmpDir } from './helpers/buildApp.js';
 
 let api;
 let db;
+let token;
+let seq = 0;
 
-beforeAll(() => {
+// Toda rota /api (exceto login/logout) exige o token de sessão emitido no login.
+const withToken = (req) => (token ? req.set('Authorization', `Bearer ${token}`) : req);
+const authed = {
+  get: (url) => withToken(request(api).get(url)),
+  post: (url) => withToken(request(api).post(url)),
+  put: (url) => withToken(request(api).put(url)),
+  delete: (url) => withToken(request(api).delete(url)),
+};
+
+beforeAll(async () => {
   const tmp = freshTmpDir();
   const ctx = buildApp(tmp);
   api = ctx.app;
   db = ctx.db;
+  const res = await request(api).post('/api/login').send({ login: 'admin', senha: 'admin123' });
+  token = res.body.token;
 });
 
 async function seedProdutoComEstoque({ nome = 'Camisa Teste', preco = 100, qtd = 10, custo = 40 } = {}) {
   const produto = db.insert('produtos', {
     nome, preco_custo: custo, preco_venda: preco,
-    codigo_barras: '7890000' + Date.now(), ativo: 1,
+    codigo_barras: '7890000' + Date.now() + '-' + (++seq), ativo: 1,
     criado_em: new Date().toISOString()
   });
   const estoque = db.insert('estoque', {
     produto_id: produto.lastInsertRowid,
     quantidade: qtd, minimo: 1, tamanho: 'M', cor: 'Azul',
-    codigo_barras: '7890000' + (Date.now() + 1)
+    codigo_barras: '7890000' + Date.now() + '-' + (++seq)
   });
   return { produto_id: produto.lastInsertRowid, estoque_id: estoque.lastInsertRowid };
 }
 
 describe('Auth', () => {
   it('login admin com credenciais padrão', async () => {
-    const res = await request(api).post('/api/login').send({ login: 'admin', senha: 'admin123' });
+    const res = await authed.post('/api/login').send({ login: 'admin', senha: 'admin123' });
     expect(res.status).toBe(200);
     expect(res.body.login).toBe('admin');
     expect(res.body.senha_hash).toBeUndefined();
   });
 
   it('login falha com senha errada', async () => {
-    const res = await request(api).post('/api/login').send({ login: 'admin', senha: 'errada' });
+    const res = await authed.post('/api/login').send({ login: 'admin', senha: 'errada' });
     expect(res.status).toBeGreaterThanOrEqual(400);
   });
 });
@@ -45,7 +58,7 @@ describe('Fluxo de venda', () => {
     const { produto_id, estoque_id } = await seedProdutoComEstoque({ qtd: 5, preco: 50 });
     const logsAntes = db.select('log_acoes').length;
 
-    const res = await request(api).post('/api/vendas').send({
+    const res = await authed.post('/api/vendas').send({
       usuario_id: 1,
       forma_pagamento: 'Dinheiro',
       itens: [{ produto_id, estoque_id, quantidade: 2, preco_unitario: 50 }]
@@ -67,7 +80,7 @@ describe('Fluxo de venda', () => {
 
   it('bloqueia venda com estoque insuficiente', async () => {
     const { produto_id, estoque_id } = await seedProdutoComEstoque({ qtd: 1, preco: 50 });
-    const res = await request(api).post('/api/vendas').send({
+    const res = await authed.post('/api/vendas').send({
       usuario_id: 1,
       forma_pagamento: 'Dinheiro',
       itens: [{ produto_id, estoque_id, quantidade: 5, preco_unitario: 50 }]
@@ -79,7 +92,7 @@ describe('Fluxo de venda', () => {
 
   it('exige cliente para pagamento fiado', async () => {
     const { produto_id, estoque_id } = await seedProdutoComEstoque();
-    const res = await request(api).post('/api/vendas').send({
+    const res = await authed.post('/api/vendas').send({
       usuario_id: 1,
       forma_pagamento: 'Fiado',
       itens: [{ produto_id, estoque_id, quantidade: 1, preco_unitario: 50 }]
@@ -90,7 +103,7 @@ describe('Fluxo de venda', () => {
   it('calcula taxa de cartão conforme configuração', async () => {
     db.insert('configuracoes', { chave: 'taxas_cartao', valor: JSON.stringify({ debito: 2, credito_1: 3, credito_3: 5 }) });
     const { produto_id, estoque_id } = await seedProdutoComEstoque({ qtd: 10, preco: 200 });
-    const res = await request(api).post('/api/vendas').send({
+    const res = await authed.post('/api/vendas').send({
       usuario_id: 1,
       forma_pagamento: 'Cartão de crédito',
       parcelas: 3,
@@ -106,7 +119,7 @@ describe('Fluxo de venda', () => {
 describe('Validação Zod (coerção string×number)', () => {
   it('aceita IDs como string e coerce para number antes do banco', async () => {
     const { produto_id, estoque_id } = await seedProdutoComEstoque({ qtd: 3, preco: 30 });
-    const res = await request(api).post('/api/vendas').send({
+    const res = await authed.post('/api/vendas').send({
       usuario_id: '1',
       forma_pagamento: 'Dinheiro',
       itens: [{ produto_id: String(produto_id), estoque_id: String(estoque_id), quantidade: '1', preco_unitario: '30' }]
@@ -115,13 +128,12 @@ describe('Validação Zod (coerção string×number)', () => {
     expect(Number(res.body.total)).toBe(30);
   });
 
-  it('rejeita body sem usuario_id com 400 específico do Zod', async () => {
+  it('rejeita requisição sem token de sessão com 401', async () => {
     const res = await request(api).post('/api/vendas').send({
       forma_pagamento: 'Dinheiro',
       itens: [{ produto_id: 1, estoque_id: 1, quantidade: 1, preco_unitario: 10 }]
     });
-    expect(res.status).toBe(400);
-    expect(res.body.error).toMatch(/usuario_id/i);
+    expect(res.status).toBe(401);
   });
 });
 
@@ -134,7 +146,7 @@ describe('Atomicidade SQLite', () => {
 
     // Second item references an estoque_id that doesn't exist. The pre-transaction
     // validation in vendas.js catches it with 400 before any write happens.
-    const res = await request(api).post('/api/vendas').send({
+    const res = await authed.post('/api/vendas').send({
       usuario_id: 1,
       forma_pagamento: 'Dinheiro',
       itens: [
@@ -167,13 +179,13 @@ describe('Atomicidade SQLite', () => {
 describe('Cancelamento de venda', () => {
   it('cancela com motivo e registra log', async () => {
     const { produto_id, estoque_id } = await seedProdutoComEstoque();
-    const create = await request(api).post('/api/vendas').send({
+    const create = await authed.post('/api/vendas').send({
       usuario_id: 1, forma_pagamento: 'Dinheiro',
       itens: [{ produto_id, estoque_id, quantidade: 1, preco_unitario: 100 }]
     });
     const vendaId = create.body.id;
 
-    const cancel = await request(api).put(`/api/vendas/${vendaId}`).send({
+    const cancel = await authed.put(`/api/vendas/${vendaId}`).send({
       status: 'cancelada', usuario_id: 1, motivo_cancelamento: 'Cliente desistiu'
     });
     expect(cancel.status).toBe(200);
@@ -192,7 +204,7 @@ describe('Cancelamento de venda', () => {
 describe('Fechamento de caixa', () => {
   it('retorna totais por forma de pagamento e subtrai taxas', async () => {
     const hoje = new Date().toISOString().slice(0, 10);
-    const res = await request(api).get(`/api/relatorios/fechamento?data_inicio=${hoje}&data_fim=${hoje}`);
+    const res = await authed.get(`/api/relatorios/fechamento?data_inicio=${hoje}&data_fim=${hoje}`);
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('liquido');
     expect(res.body).toHaveProperty('total_taxas_cartao');
@@ -202,7 +214,7 @@ describe('Fechamento de caixa', () => {
 
 describe('Backup export / restore', () => {
   it('export retorna todas as tabelas do _data', async () => {
-    const res = await request(api).get('/api/backup/export');
+    const res = await authed.get('/api/backup/export');
     expect(res.status).toBe(200);
     expect(res.body.data).toBeDefined();
     expect(Array.isArray(res.body.data.vendas)).toBe(true);
@@ -210,16 +222,16 @@ describe('Backup export / restore', () => {
   });
 
   it('restore substitui dados', async () => {
-    const exportado = await request(api).get('/api/backup/export');
+    const exportado = await authed.get('/api/backup/export');
     const payload = exportado.body;
     const { produto_id, estoque_id } = await seedProdutoComEstoque({ nome: 'Temporario' });
-    await request(api).post('/api/vendas').send({
+    await authed.post('/api/vendas').send({
       usuario_id: 1, forma_pagamento: 'Dinheiro',
       itens: [{ produto_id, estoque_id, quantidade: 1, preco_unitario: 10 }]
     });
     const vendasAntes = db.select('vendas').length;
 
-    const res = await request(api).post('/api/backup/restore').send({ data: payload.data, integrity: payload.integrity });
+    const res = await authed.post('/api/backup/restore').send({ data: payload.data, integrity: payload.integrity });
     expect(res.status).toBeLessThan(400);
     const vendasDepois = db.select('vendas').length;
     expect(vendasDepois).toBeLessThan(vendasAntes);
@@ -228,7 +240,7 @@ describe('Backup export / restore', () => {
 
 describe('Cadeia de auditoria', () => {
   it('verifyAuditChain retorna ok após inserções', async () => {
-    const res = await request(api).get('/api/auditoria/verificar');
+    const res = await authed.get('/api/auditoria/verificar');
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
     expect(res.body.broken).toEqual([]);

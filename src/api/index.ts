@@ -4,3 +4,4 @@ export * from './client';
 export * as vendas from './vendas';
 export * as produtos from './produtos';
 export * as estoque from './estoque';
+export * as nfce from './nfce';

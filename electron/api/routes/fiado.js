@@ -35,7 +35,8 @@ module.exports = (db) => {
   });
 
   router.post('/fiado/pagamento', validate(FiadoPagamentoSchema), (req, res) => {
-    const { venda_id, valor, forma_pagamento, usuario_id, observacao } = req.body;
+    const { venda_id, valor, forma_pagamento, observacao } = req.body;
+    const usuario_id = (req.user && req.user.id) || req.body.usuario_id;
     const venda = db.findOne('vendas', { id: venda_id });
     if (!venda) return res.status(404).json({ error: 'Venda não encontrada' });
     if (!isFiado(venda.forma_pagamento)) return res.status(400).json({ error: 'Venda não é fiado' });

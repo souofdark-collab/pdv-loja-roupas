@@ -3,7 +3,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
-const { runMigrations } = require('./migrator');
+const { runMigrations, getPendingMigrations } = require('./migrator');
 const { migrateFromJsonIfNeeded } = require('./json-migration');
 
 const DATA_DIR = path.join(process.env.APPDATA || process.env.HOME, 'pdv-loja-roupas');
@@ -31,6 +31,15 @@ function loadColumns() {
 
 function getColumns(table) {
   return columnsCache[table] || [];
+}
+
+// Whitelist de nome de tabela. Bloqueia interpolação direta em prepare()
+// caso algum chamador futuro deixe nome de tabela vir do usuário. Hoje todos
+// os callers usam constantes hardcoded, então isso só blinda contra regressão.
+function assertTable(table) {
+  if (typeof table !== 'string' || !columnsCache[table]) {
+    throw new Error(`db: tabela inválida ${JSON.stringify(table)}`);
+  }
 }
 
 // Coerce JS values to SQLite-compatible primitives. better-sqlite3 does not
@@ -61,11 +70,13 @@ function buildWhere(table, where) {
 }
 
 function selectRows(table, where = {}) {
+  assertTable(table);
   const { sql, params } = buildWhere(table, where);
   return sqlite.prepare(`SELECT * FROM "${table}" ${sql}`).all(...params);
 }
 
 function insertRow(table, data) {
+  assertTable(table);
   const cols = getColumns(table);
   const entries = Object.entries(data).filter(([k]) => cols.includes(k));
   if (entries.length === 0) {
@@ -79,6 +90,7 @@ function insertRow(table, data) {
 }
 
 function updateRow(table, id, data) {
+  assertTable(table);
   const cols = getColumns(table);
   const entries = Object.entries(data).filter(([k]) => cols.includes(k) && k !== 'id');
   if (entries.length === 0) return false;
@@ -89,6 +101,7 @@ function updateRow(table, id, data) {
 }
 
 function deleteRow(table, id) {
+  assertTable(table);
   sqlite.prepare(`DELETE FROM "${table}" WHERE id = ?`).run(Number(id));
 }
 
@@ -191,18 +204,54 @@ const db = {
   },
 
   init() {
+    // Pre-migration safety net: se há migrations pendentes E o banco já tem
+    // schema (não é fresh install), tira um snapshot offline antes de aplicar.
+    // Permite rollback manual em caso de falha de upgrade. Backup vai para
+    // backups-auto/pre-migration-VVV-YYYYMMDD-HHMMSS.sqlite (online API do
+    // SQLite — copia o WAL corretamente).
+    try {
+      const pending = getPendingMigrations(sqlite, MIGRATIONS_DIR);
+      const isFresh = !sqlite.prepare(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT IN ('sqlite_sequence','schema_migrations') LIMIT 1"
+      ).get();
+      if (pending.length > 0 && !isFresh) {
+        const backupsDir = path.join(DATA_DIR, 'backups-auto');
+        if (!fs.existsSync(backupsDir)) fs.mkdirSync(backupsDir, { recursive: true });
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').replace(/Z$/, '');
+        const targetVer = pending[pending.length - 1].version;
+        const dest = path.join(backupsDir, `pre-migration-v${targetVer}-${ts}.sqlite`);
+        // backup() retorna Promise; await não rola em construtor sync — usamos
+        // o método síncrono (better-sqlite3 v9+ exporta backupSync via .backup
+        // chained ou simplesmente lê via prepare+attach). Como fallback simples
+        // e suficiente em prática, copiamos o arquivo SQLite + WAL.
+        try {
+          sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+          fs.copyFileSync(SQLITE_PATH, dest);
+        } catch (copyErr) {
+          // Não bloqueia o init — só avisa. Pior caso, app sobe sem backup pré-migration
+          // (auto-backup periódico continua existindo como fallback).
+          console.warn('[db.init] falha ao criar backup pre-migration:', copyErr.message);
+        }
+      }
+    } catch (e) {
+      console.warn('[db.init] falha ao avaliar pre-migration backup:', e.message);
+    }
+
     runMigrations(sqlite, MIGRATIONS_DIR);
     loadColumns();
     migrateFromJsonIfNeeded(sqlite, DATA_DIR, { toSqlite, getColumns });
 
-    // Seed default admin user.
+    // Seed default admin user. Marcado como senha_temporaria=1: o frontend
+    // exige troca da senha no primeiro login antes de liberar o app. Reduz o
+    // risco de instâncias rodando indefinidamente com a senha padrão pública
+    // (que está no README e no CLAUDE.md).
     const admin = sqlite.prepare("SELECT * FROM usuarios WHERE login = ? LIMIT 1").get('admin');
     if (!admin) {
       const hash = bcrypt.hashSync('admin123', 10);
       sqlite.prepare(
-        `INSERT INTO usuarios (nome, login, senha_hash, cargo, ativo, criado_em)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      ).run('Administrador', 'admin', hash, 'admin', 1, new Date().toISOString());
+        `INSERT INTO usuarios (nome, login, senha_hash, cargo, ativo, criado_em, senha_temporaria)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      ).run('Administrador', 'admin', hash, 'admin', 1, new Date().toISOString(), 1);
     } else {
       if (admin.ativo !== 1) {
         sqlite.prepare('UPDATE usuarios SET ativo = 1 WHERE id = ?').run(admin.id);
@@ -210,6 +259,8 @@ const db = {
       if (!admin.senha_hash) {
         sqlite.prepare('UPDATE usuarios SET senha_hash = ? WHERE id = ?')
           .run(bcrypt.hashSync('admin123', 10), admin.id);
+        // Senha hash recriada → marca como temporária para forçar troca.
+        sqlite.prepare('UPDATE usuarios SET senha_temporaria = 1 WHERE id = ?').run(admin.id);
       }
     }
   },
@@ -242,6 +293,42 @@ const db = {
   // multiple operations (POST /vendas, backup restore, etc.).
   transaction(fn) {
     return sqlite.transaction(fn);
+  },
+
+  // Atomic full-restore of multiple tables from a backup payload. Wraps the
+  // entire DELETE+INSERT sweep in a single transaction so a failure mid-restore
+  // rolls back to the previous DB state. PRAGMA foreign_keys must be toggled
+  // OUTSIDE the transaction (it is silently ignored inside) — handled here.
+  // `data` is `{ table_name: [rows...] }`; tables in `tableList` not present in
+  // `data` are skipped (left as-is).
+  restoreAll(data, tableList) {
+    if (!data || typeof data !== 'object') {
+      throw new Error('restoreAll: data inválido');
+    }
+    sqlite.pragma('foreign_keys = OFF');
+    try {
+      const apply = sqlite.transaction(() => {
+        for (const table of tableList) {
+          if (!Array.isArray(data[table])) continue;
+          const cols = getColumns(table);
+          if (!cols.length) continue;
+          sqlite.prepare(`DELETE FROM "${table}"`).run();
+          const insertStmts = {};
+          for (const row of data[table]) {
+            const entries = Object.entries(row).filter(([k]) => cols.includes(k));
+            if (!entries.length) continue;
+            const names = entries.map(([k]) => `"${k}"`).join(',');
+            const ph = entries.map(() => '?').join(',');
+            const sql = `INSERT INTO "${table}" (${names}) VALUES (${ph})`;
+            const stmt = insertStmts[sql] || (insertStmts[sql] = sqlite.prepare(sql));
+            stmt.run(...entries.map(([, v]) => toSqlite(v)));
+          }
+        }
+      });
+      apply();
+    } finally {
+      sqlite.pragma('foreign_keys = ON');
+    }
   },
 
   // Online SQLite backup. Safe to call while the DB is being written to —

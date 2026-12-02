@@ -32,6 +32,17 @@ export function buildApp(tmpRoot) {
   app.use(cors());
   app.use(express.json({ limit: '50mb' }));
 
+  // Espelha electron/main.js: token de sessão obrigatório em /api, exceto login/logout/verify-admin.
+  const authPath = require.resolve('../../electron/api/auth-middleware');
+  delete require.cache[authPath];
+  const { makeAuthMiddleware } = require('../../electron/api/auth-middleware');
+  const { requireAuth } = makeAuthMiddleware(db);
+  const AUTH_EXEMPT = new Set(['/login', '/logout', '/auth/verify-admin']);
+  app.use('/api', (req, res, next) => {
+    if (AUTH_EXEMPT.has(req.path)) return next();
+    return requireAuth(req, res, next);
+  });
+
   for (const file of fs.readdirSync(routesDir).filter(f => f.endsWith('.js'))) {
     const route = require(path.join(routesDir, file));
     app.use('/api', route(db));

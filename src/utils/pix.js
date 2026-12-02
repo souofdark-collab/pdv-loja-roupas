@@ -1,42 +1,40 @@
-function crc16(str) {
-  let crc = 0xFFFF;
-  for (let i = 0; i < str.length; i++) {
-    crc ^= str.charCodeAt(i) << 8;
-    for (let j = 0; j < 8; j++) {
-      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
-      crc &= 0xFFFF;
+function crc16(i) {
+  let l = 65535;
+  for (let f = 0; f < i.length; f++) {
+    l ^= i.charCodeAt(f) << 8;
+    for (let h = 0; h < 8; h++) {
+      l = l & 32768 ? (l << 1) ^ 4129 : l << 1;
+      l &= 65535;
     }
   }
-  return crc.toString(16).toUpperCase().padStart(4, '0');
+  return l.toString(16).toUpperCase().padStart(4, '0');
 }
 
-function field(id, value) {
-  const v = String(value ?? '');
-  const len = v.length.toString().padStart(2, '0');
-  return `${id}${len}${v}`;
+function emv(i, l) {
+  const f = String(l ?? '');
+  const h = f.length.toString().padStart(2, '0');
+  return `${i}${h}${f}`;
 }
 
-function stripDiacritics(str) {
-  return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function removeAcentos(i) {
+  return String(i || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
 }
 
 export function buildPixPayload({ chave, nome, cidade, valor, txid = '***' }) {
   if (!chave) return '';
-  const nomeClean = stripDiacritics(nome || 'PDV').slice(0, 25);
-  const cidadeClean = stripDiacritics(cidade || 'BR').slice(0, 15);
-  const payloadFormat = field('00', '01');
-  const merchantAccount = field('26',
-    field('00', 'br.gov.bcb.pix') + field('01', chave)
-  );
-  const merchantCategory = field('52', '0000');
-  const transactionCurrency = field('53', '986');
-  const transactionAmount = valor ? field('54', Number(valor).toFixed(2)) : '';
-  const countryCode = field('58', 'BR');
-  const merchantName = field('59', nomeClean);
-  const merchantCity = field('60', cidadeClean);
-  const additionalData = field('62', field('05', txid));
-  const body = payloadFormat + merchantAccount + merchantCategory +
-    transactionCurrency + transactionAmount + countryCode +
-    merchantName + merchantCity + additionalData + '6304';
-  return body + crc16(body);
+  const p = removeAcentos(nome || 'PDV').slice(0, 25);
+  const j = removeAcentos(cidade || 'BR').slice(0, 15);
+  const g = emv('00', '01');
+  const m = emv('26', emv('00', 'br.gov.bcb.pix') + emv('01', chave));
+  const a = emv('52', '0000');
+  const s = emv('53', '986');
+  const d = valor ? emv('54', Number(valor).toFixed(2)) : '';
+  const u = emv('58', 'BR');
+  const v = emv('59', p);
+  const w = emv('60', j);
+  const _ = emv('62', emv('05', txid));
+  const P = g + m + a + s + d + u + v + w + _ + '6304';
+  return P + crc16(P);
 }

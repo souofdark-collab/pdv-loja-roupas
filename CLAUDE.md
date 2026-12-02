@@ -4,6 +4,20 @@ Guia completo para o Claude Code trabalhar neste repositório. Leia inteiro ante
 
 ---
 
+## ⚠️ Estado do código-fonte (versão 1.7.0, reconstruída em 02/12/2026)
+
+Os fontes originais da 1.7.0 foram perdidos. O repositório foi atualizado a partir do app instalado:
+
+- **`electron/`** — cópia fiel do código da instalação (vinha legível dentro do `app.asar`).
+- **`src/`** (páginas, componentes, utils, `App.jsx`, `main.jsx`, `index.css`) — **reconstruído a partir do bundle minificado**. O build gerado bate com o bundle original bloco a bloco, então o comportamento é o da 1.7.0, mas:
+  - variáveis locais e estados ficaram com nomes minificados (`const [l, f] = useState('')`); nomes de componentes, props, imports e funções de nível superior foram restaurados;
+  - comentários e código morto (não usado no bundle) não existem mais;
+  - ao mexer em um trecho, renomeie as variáveis dele para nomes legíveis.
+- **`src/api/*.ts` e `shared/types.ts`** — são da versão antiga (abril/2026), exceto `src/api/nfce.ts`. Só o `emitirNfce` é usado pelas páginas; os demais tipos podem estar defasados em relação às migrations 003–015.
+- As seções abaixo deste guia foram escritas antes da 1.7.0 e podem não cobrir autenticação por token, NFC-e e demais novidades — confira o código em caso de dúvida.
+
+---
+
 ## Comandos
 
 ```bash

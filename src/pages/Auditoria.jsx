@@ -1,107 +1,188 @@
-import React, { useEffect, useState } from 'react';
-import { exportPDF } from '../utils/pdfExport';
+import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
+import { exportPDF } from '../utils/pdfExport';
 
 export default function Auditoria() {
-  const [logs, setLogs] = useState([]);
-  const [filtro, setFiltro] = useState('');
-  const [verificacao, setVerificacao] = useState(null);
+  const [i, l] = useState([]);
+  const [f, h] = useState('');
+  const [y, p] = useState(null);
   const { showAlert, modalEl } = useModal();
-
-  useEffect(() => { loadData(); }, []);
-
-  const verificarIntegridade = async () => {
+  useEffect(() => {
+    a();
+  }, []);
+  const m = async () => {
     try {
-      const res = await window.api.get('/api/auditoria/verificar');
-      setVerificacao(res);
-      showAlert(res.ok
-        ? `✓ Integridade OK: ${res.total} registros auditados sem violação.`
-        : `⚠ Violação detectada! ${res.broken.length} de ${res.total} registros estão corrompidos.`
+      const v = await window.api.get('/api/auditoria/verificar');
+      p(v);
+      showAlert(
+        v.ok
+          ? `✓ Integridade OK: ${v.total} registros auditados sem violação.`
+          : `⚠ Violação detectada! ${v.broken.length} de ${v.total} registros estão corrompidos.`,
       );
     } catch {
       showAlert('Erro ao verificar integridade');
     }
   };
-
-  const loadData = () => {
-    window.api.get('/api/auditoria?limit=500').then(setLogs);
+  const a = () => {
+    window.api.get('/api/auditoria?limit=500').then(l);
   };
-
-  const filtered = logs.filter(l =>
-    !filtro ||
-    l.acao?.toLowerCase().includes(filtro.toLowerCase()) ||
-    l.usuario_nome?.toLowerCase().includes(filtro.toLowerCase()) ||
-    l.detalhes?.toLowerCase().includes(filtro.toLowerCase())
-  );
-
-  const exportToPDF = () => {
+  const s = i.filter((v) => {
+    return (
+      !f ||
+      v.acao?.toLowerCase().includes(f.toLowerCase()) ||
+      v.usuario_nome?.toLowerCase().includes(f.toLowerCase()) ||
+      v.detalhes?.toLowerCase().includes(f.toLowerCase())
+    );
+  });
+  const d = () => {
     exportPDF({
       title: 'Log de Auditoria',
       filename: `auditoria-${new Date().toISOString().split('T')[0]}.pdf`,
       headers: ['Data/Hora', 'Usuário', 'Ação', 'Detalhes'],
-      data: filtered.map(l => [
-        new Date(l.criado_em).toLocaleString('pt-BR'),
-        l.usuario_nome,
-        l.acao,
-        l.detalhes
-      ]),
-      footer: `Total: ${filtered.length} registros`
+      data: s.map((v) => [new Date(v.criado_em).toLocaleString('pt-BR'), v.usuario_nome, v.acao, v.detalhes]),
+      footer: `Total: ${s.length} registros`,
     });
   };
-
-  const acaoColor = (acao) => {
-    if (acao?.includes('Cancelamento')) return 'var(--danger)';
-    if (acao?.includes('Abertura')) return 'var(--success)';
-    if (acao?.includes('Fechamento')) return 'var(--warning)';
-    if (acao?.includes('Preço')) return 'var(--accent)';
-    return 'var(--text-primary)';
-  };
-
+  const u = (v) =>
+    v != null && v.includes('Cancelamento')
+      ? 'var(--danger)'
+      : v != null && v.includes('Abertura')
+        ? 'var(--success)'
+        : v != null && v.includes('Fechamento')
+          ? 'var(--warning)'
+          : v != null && v.includes('Preço')
+            ? 'var(--accent)'
+            : 'var(--text-primary)';
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 24,
+        }}
+      >
         <h1>Log de Auditoria</h1>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <input placeholder="Filtrar..." value={filtro} onChange={e => setFiltro(e.target.value)} style={{ width: 220 }} />
-          <button className="btn-secondary" onClick={exportToPDF}>Exportar PDF</button>
-          <button className="btn-secondary" onClick={verificarIntegridade}>Verificar Integridade</button>
-          <button className="btn-secondary" onClick={loadData}>Atualizar</button>
+        <div
+          style={{
+            display: 'flex',
+            gap: 8,
+          }}
+        >
+          <input
+            placeholder="Filtrar..."
+            value={f}
+            onChange={(v) => h(v.target.value)}
+            style={{
+              width: 220,
+            }}
+          />
+          <button className="btn-secondary" onClick={d}>
+            Exportar PDF
+          </button>
+          <button className="btn-secondary" onClick={m}>
+            Verificar Integridade
+          </button>
+          <button className="btn-secondary" onClick={a}>
+            Atualizar
+          </button>
         </div>
       </div>
-
-      {verificacao && (
-        <div className="card" style={{ marginBottom: 16, background: verificacao.ok ? 'rgba(0,200,100,0.1)' : 'rgba(200,0,0,0.1)' }}>
-          <strong>{verificacao.ok ? '✓ Log íntegro' : '⚠ Log corrompido'}</strong>
-          <span style={{ marginLeft: 12, fontSize: 13 }}>
-            {verificacao.total} registros • {verificacao.broken.length} violações
+      {y && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 16,
+            background: y.ok ? 'rgba(0,200,100,0.1)' : 'rgba(200,0,0,0.1)',
+          }}
+        >
+          <strong>{y.ok ? '✓ Log íntegro' : '⚠ Log corrompido'}</strong>
+          <span
+            style={{
+              marginLeft: 12,
+              fontSize: 13,
+            }}
+          >
+            {y.total} registros • {y.broken.length} violações
           </span>
         </div>
       )}
-
       <div className="card">
-        <div style={{ maxHeight: '70vh', overflow: 'auto' }}>
+        <div
+          style={{
+            maxHeight: '70vh',
+            overflow: 'auto',
+          }}
+        >
           <table>
             <thead>
-              <tr><th>Data/Hora</th><th>Usuário</th><th>Ação</th><th>Detalhes</th></tr>
+              <tr>
+                <th>Data/Hora</th>
+                <th>Usuário</th>
+                <th>Ação</th>
+                <th>Detalhes</th>
+              </tr>
             </thead>
             <tbody>
-              {filtered.map(l => (
-                <tr key={l.id}>
-                  <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{new Date(l.criado_em).toLocaleString('pt-BR')}</td>
-                  <td>{l.usuario_nome}</td>
-                  <td><span style={{ fontWeight: 600, color: acaoColor(l.acao) }}>{l.acao}</span></td>
-                  <td style={{ fontSize: 13, color: 'var(--text-secondary)' }}>{l.detalhes}</td>
+              {s.map((v) => (
+                <tr key={v.id}>
+                  <td
+                    style={{
+                      whiteSpace: 'nowrap',
+                      fontSize: 12,
+                    }}
+                  >
+                    {new Date(v.criado_em).toLocaleString('pt-BR')}
+                  </td>
+                  <td>{v.usuario_nome}</td>
+                  <td>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color: u(v.acao),
+                      }}
+                    >
+                      {v.acao}
+                    </span>
+                  </td>
+                  <td
+                    style={{
+                      fontSize: 13,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {v.detalhes}
+                  </td>
                 </tr>
               ))}
-              {filtered.length === 0 && (
-                <tr><td colSpan={4} style={{ textAlign: 'center', padding: 20, color: 'var(--text-secondary)' }}>Nenhum registro encontrado</td></tr>
+              {s.length === 0 && (
+                <tr>
+                  <td
+                    colSpan={4}
+                    style={{
+                      textAlign: 'center',
+                      padding: 20,
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Nenhum registro encontrado
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>
         </div>
-        <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 8 }}>{filtered.length} registros</p>
+        <p
+          style={{
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+            marginTop: 8,
+          }}
+        >
+          {s.length} registros
+        </p>
       </div>
-
       {modalEl}
     </div>
   );

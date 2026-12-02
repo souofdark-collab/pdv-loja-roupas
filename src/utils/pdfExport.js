@@ -1,23 +1,12 @@
-/**
- * PDF export using window.print() — no external dependency needed.
- * Creates a hidden print-only area, triggers browser print, then cleans up.
- * In Electron this opens the native PDF save dialog.
- */
-
-function generatePrintHTML({ title, filename, headers, data, footer }) {
-  const headerRow = headers.map(h => `<th>${h}</th>`).join('');
-  const bodyRows = data.map(row =>
-    `<tr>${row.map(cell => `<td>${cell ?? ''}</td>`).join('')}</tr>`
-  ).join('');
-
-  const docTitle = filename ? filename.replace(/\.pdf$/i, '') : title;
-
+function buildPrintHTML({ title, filename, headers, data, footer }) {
+  const p = headers.map((m) => `<th>${m}</th>`).join('');
+  const j = data.map((m) => `<tr>${m.map((a) => `<td>${a ?? ''}</td>`).join('')}</tr>`).join('');
   return `
     <!DOCTYPE html>
     <html>
     <head>
       <meta charset="utf-8"/>
-      <title>${docTitle}</title>
+      <title>${filename ? filename.replace(/\.pdf$/i, '') : title}</title>
       <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body { font-family: 'Segoe UI', Arial, sans-serif; padding: 20px; color: #1a1a2e; }
@@ -41,8 +30,8 @@ function generatePrintHTML({ title, filename, headers, data, footer }) {
         <span>Gerado em: ${new Date().toLocaleString('pt-BR')}</span>
       </div>
       <table>
-        <thead><tr>${headerRow}</tr></thead>
-        <tbody>${bodyRows}</tbody>
+        <thead><tr>${p}</tr></thead>
+        <tbody>${j}</tbody>
       </table>
       ${footer ? `<div class="footer">${footer}</div>` : ''}
     </body>
@@ -51,31 +40,31 @@ function generatePrintHTML({ title, filename, headers, data, footer }) {
 }
 
 export function exportPDF({ title, headers, data, filename, footer }) {
-  const html = generatePrintHTML({ title, filename, headers, data, footer });
-
-  // Create hidden iframe to avoid opening new tab
-  const iframe = document.createElement('iframe');
-  iframe.style.cssText = 'position:fixed;width:0;height:0;border:none;';
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow.document;
-  doc.open();
-  doc.write(html);
-  doc.close();
-
-  iframe.contentWindow.onload = () => {
-    iframe.contentWindow.focus();
-
-    // Electron uses the main window's document.title as the default PDF filename
-    const originalTitle = document.title;
-    const docTitle = filename ? filename.replace(/\.pdf$/i, '') : title;
-    document.title = docTitle;
-
-    iframe.contentWindow.print();
-
+  const p = buildPrintHTML({
+    title,
+    filename,
+    headers,
+    data,
+    footer,
+  });
+  const j = document.createElement('iframe');
+  j.style.cssText = 'position:fixed;width:0;height:0;border:none;';
+  document.body.appendChild(j);
+  const g = j.contentWindow.document;
+  g.open();
+  g.write(p);
+  g.close();
+  j.contentWindow.onload = () => {
+    j.contentWindow.focus();
+    const m = document.title;
+    const a = filename ? filename.replace(/\.pdf$/i, '') : title;
+    document.title = a;
+    j.contentWindow.print();
     setTimeout(() => {
-      document.title = originalTitle;
-      if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-    }, 5000);
+      document.title = m;
+      if (j.parentNode) {
+        j.parentNode.removeChild(j);
+      }
+    }, 5e3);
   };
 }

@@ -1,9 +1,13 @@
 const express = require('express');
+const { makeAuthMiddleware } = require('../auth-middleware');
 
 module.exports = (db) => {
   const router = express.Router();
+  const { requireAdmin } = makeAuthMiddleware(db);
 
-  router.get('/auditoria', (req, res) => {
+  // Listagem de auditoria — apenas admin. Caixa/vendedor não enxerga histórico
+  // de ações dos outros (e nem precisa).
+  router.get('/auditoria', requireAdmin, (req, res) => {
     const { limit = 200 } = req.query;
     const logs = db.select('log_acoes')
       .sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em))
@@ -11,19 +15,13 @@ module.exports = (db) => {
     res.json(logs);
   });
 
-  router.post('/auditoria', (req, res) => {
-    const { usuario_id, usuario_nome, acao, detalhes } = req.body;
-    const result = db.insert('log_acoes', {
-      usuario_id: usuario_id || null,
-      usuario_nome: usuario_nome || 'Sistema',
-      acao,
-      detalhes: detalhes || '',
-      criado_em: new Date().toISOString()
-    });
-    res.json({ id: result.lastInsertRowid });
-  });
+  // POST removido: era vetor de log injection — qualquer cliente podia
+  // inserir entradas com `usuario_nome: "admin"` e poluir a cadeia hash com
+  // ruído. Auditoria é gerada server-side a partir de ações reais (login,
+  // venda, cancelamento, etc.). Se algum frontend tentar usar essa rota,
+  // recebe 404 e os testes capturam.
 
-  router.get('/auditoria/verificar', (req, res) => {
+  router.get('/auditoria/verificar', requireAdmin, (req, res) => {
     const result = db.verifyAuditChain();
     res.json(result);
   });

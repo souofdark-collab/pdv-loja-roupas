@@ -1,77 +1,78 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const crypto = require('crypto');
+const { makeAuthMiddleware } = require('../auth-middleware');
+const { checkLock, registerFailure, clearFailures } = require('../login-throttle');
+const { ALL_TABLES, hashPayload, buildBackupPayload } = require('../backup-data');
 
-const hashPayload = (data) => {
-  const json = JSON.stringify(data);
-  return crypto.createHash('sha256').update(json).digest('hex');
-};
+// Body parser local com limite alto, usado apenas no /backup/restore. O parser
+// global em main.js é 1MB; backups reais podem chegar a dezenas de MB.
+const restoreBodyParser = express.json({ limit: '50mb' });
 
-const ALL_TABLES = [
-  'usuarios', 'clientes', 'categorias', 'produtos',
-  'estoque', 'estoque_movimentacoes', 'vendas',
-  'venda_itens', 'promocoes', 'promocoes_regras',
-  'despesas_categorias', 'despesas',
-  'configuracoes', 'formas_pagamento',
-  'trocas', 'historico_precos', 'log_acoes', 'abertura_caixa',
-  'fiado_pagamentos'
-];
-
+// Wipe = "começar do zero". Limpa tudo de operação. `usuarios` é tratado
+// separadamente (preserva apenas o admin principal). Não inclui `sessoes`
+// porque sessões expiram naturalmente.
 const WIPE_TABLES = [
   'clientes', 'categorias', 'produtos', 'estoque', 'estoque_movimentacoes',
   'vendas', 'venda_itens', 'promocoes', 'promocoes_regras',
   'despesas_categorias', 'despesas', 'formas_pagamento',
   'trocas', 'historico_precos', 'log_acoes', 'abertura_caixa',
-  'fiado_pagamentos'
+  'fiado_pagamentos', 'notas_fiscais'
 ];
 
 
 module.exports = (db) => {
   const router = express.Router();
+  const { requireAdmin } = makeAuthMiddleware(db);
 
-  // Export raw data from all tables (no computed fields)
-  router.get('/backup/export', (req, res) => {
-    const data = {};
-    for (const table of ALL_TABLES) {
-      data[table] = db._data[table] || [];
-    }
-    res.json({ version: '2.1', exportDate: new Date().toISOString(), data, integrity: hashPayload(data) });
+  // Export raw data from all tables (no computed fields). Admin-only — backup
+  // contém senha_hash de todos os usuários e tokens fiscais.
+  router.get('/backup/export', requireAdmin, (req, res) => {
+    res.json(buildBackupPayload(db));
   });
 
-  // Direct restore endpoint — bypasses individual route validators (e.g. bcrypt on usuarios)
-  router.post('/backup/restore', (req, res) => {
+  // Atomic full-restore. db.restoreAll() faz pragma OFF + transação única
+  // (DELETE+INSERT em todas as tabelas) + pragma ON, então se algo falhar no
+  // meio o rollback restaura o estado anterior do banco.
+  //
+  // Integrity é OBRIGATÓRIA: o GET /backup/export sempre inclui o campo desde
+  // versão 2.1, então qualquer arquivo legítimo passa. Atacante que tentar
+  // restaurar JSON forjado para se tornar admin precisaria gerar um hash
+  // sha256 do payload — e o gate de admin auth (Fase 2B) fecha o vetor de vez.
+  router.post('/backup/restore', requireAdmin, restoreBodyParser, (req, res) => {
     const { data, integrity } = req.body;
     if (!data || typeof data !== 'object') return res.status(400).json({ error: 'Dados inválidos.' });
-    if (integrity) {
-      const expected = hashPayload(data);
-      if (integrity !== expected) {
-        return res.status(400).json({ error: 'Integridade do backup falhou. Arquivo corrompido ou modificado.' });
-      }
+    if (!integrity) {
+      return res.status(400).json({
+        error: 'Backup sem campo de integridade. Use um arquivo gerado pelo próprio app (versão 2.1+).'
+      });
+    }
+    const expected = hashPayload(data);
+    if (integrity !== expected) {
+      return res.status(400).json({ error: 'Integridade do backup falhou. Arquivo corrompido ou modificado.' });
     }
     try {
-      // Each Proxy-set is atomic per table (DELETE+INSERT) and toggles FKs off
-      // internally. A single outer transaction wouldn't help because PRAGMA
-      // foreign_keys is silently ignored inside a transaction — so we accept
-      // non-atomicity across tables here. If one table fails mid-restore, the
-      // admin re-runs the import (operation is idempotent).
-      for (const table of ALL_TABLES) {
-        if (!data[table] || !Array.isArray(data[table])) continue;
-        db._data[table] = data[table];
-      }
-      res.json({ success: true, integrity_verified: !!integrity });
+      db.restoreAll(data, ALL_TABLES);
+      res.json({ success: true, integrity_verified: true });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
   });
 
-  router.post('/backup/wipe', (req, res) => {
+  router.post('/backup/wipe', requireAdmin, (req, res) => {
     const { login, senha } = req.body;
     if (!login || !senha) return res.status(400).json({ error: 'Login e senha obrigatórios.' });
 
+    const lock = checkLock(login);
+    if (lock.locked) {
+      return res.status(429).json({ error: `Muitas tentativas. Tente novamente em ${Math.ceil(lock.waitMs / 60000)} minuto(s).` });
+    }
+
     const user = db.findOne('usuarios', { login: login.trim() });
-    if (!user || !bcrypt.compareSync(senha, user.senha_hash)) {
+    if (!user || !user.senha_hash || !bcrypt.compareSync(senha, user.senha_hash)) {
+      registerFailure(login);
       return res.status(401).json({ error: 'Login ou senha incorretos.' });
     }
+    clearFailures(login);
 
     // Only the original admin (lowest id among admins) can wipe
     const admins = db.select('usuarios').filter(u => u.cargo === 'admin').sort((a, b) => a.id - b.id);

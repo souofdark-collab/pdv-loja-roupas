@@ -1,5 +1,5 @@
 const express = require('express');
-const { validate, CaixaAberturaSchema } = require('../validation');
+const { validate, CaixaAberturaSchema, CaixaFechamentoSchema } = require('../validation');
 
 module.exports = (db) => {
   const router = express.Router();
@@ -28,42 +28,70 @@ module.exports = (db) => {
 
   // Abrir caixa
   router.post('/caixa/abertura', validate(CaixaAberturaSchema), (req, res) => {
-    const { usuario_id, valor_inicial, observacao } = req.body;
-    // Fechar qualquer abertura em aberto
-    db.select('abertura_caixa').filter(a => !a.fechado_em).forEach(a => {
-      db.update('abertura_caixa', a.id, { fechado_em: new Date().toISOString(), observacao: 'Fechado automaticamente' });
+    const { valor_inicial, observacao } = req.body;
+    const usuario_id = (req.user && req.user.id) || req.body.usuario_id;
+    if (!usuario_id) return res.status(401).json({ error: 'Sessão obrigatória' });
+    const now = new Date().toISOString();
+    const userName = (db.findOne('usuarios', { id: usuario_id }) || {}).nome || '';
+
+    const abertasPrev = db.select('abertura_caixa').filter(a => !a.fechado_em);
+
+    const commit = db.transaction(() => {
+      // Auto-close any still-open caixa and audit each closure.
+      for (const a of abertasPrev) {
+        db.update('abertura_caixa', a.id, {
+          fechado_em: now,
+          observacao: (a.observacao ? a.observacao + ' | ' : '') + 'Fechado automaticamente (nova abertura)'
+        });
+        db.insert('log_acoes', {
+          usuario_id,
+          usuario_nome: userName,
+          acao: 'Fechamento Automático de Caixa',
+          detalhes: `Caixa #${a.id} fechado automaticamente ao abrir novo`,
+          criado_em: now
+        });
+      }
+
+      const result = db.insert('abertura_caixa', {
+        usuario_id,
+        valor_inicial: valor_inicial || 0,
+        aberto_em: now,
+        fechado_em: null,
+        observacao: observacao || ''
+      });
+      db.insert('log_acoes', {
+        usuario_id,
+        usuario_nome: userName,
+        acao: 'Abertura de Caixa',
+        detalhes: `Valor inicial: R$ ${Number(valor_inicial || 0).toFixed(2)}`,
+        criado_em: now
+      });
+      return result.lastInsertRowid;
     });
-    const result = db.insert('abertura_caixa', {
-      usuario_id,
-      valor_inicial: valor_inicial || 0,
-      aberto_em: new Date().toISOString(),
-      fechado_em: null,
-      observacao: observacao || ''
-    });
-    db.insert('log_acoes', {
-      usuario_id,
-      usuario_nome: (db.findOne('usuarios', { id: usuario_id }) || {}).nome || '',
-      acao: 'Abertura de Caixa',
-      detalhes: `Valor inicial: R$ ${Number(valor_inicial || 0).toFixed(2)}`,
-      criado_em: new Date().toISOString()
-    });
-    res.json({ id: result.lastInsertRowid });
+
+    const id = commit();
+    res.json({ id });
   });
 
   // Fechar caixa
-  router.put('/caixa/fechamento/:id', (req, res) => {
-    const { usuario_id, observacao } = req.body;
-    db.update('abertura_caixa', req.params.id, {
-      fechado_em: new Date().toISOString(),
-      observacao: observacao || ''
+  router.put('/caixa/fechamento/:id', validate(CaixaFechamentoSchema), (req, res) => {
+    const { observacao } = req.body;
+    const usuario_id = (req.user && req.user.id) || req.body.usuario_id;
+    const now = new Date().toISOString();
+    const commit = db.transaction(() => {
+      db.update('abertura_caixa', req.params.id, {
+        fechado_em: now,
+        observacao: observacao || ''
+      });
+      db.insert('log_acoes', {
+        usuario_id: usuario_id || null,
+        usuario_nome: usuario_id ? (db.findOne('usuarios', { id: usuario_id }) || {}).nome || '' : 'Sistema',
+        acao: 'Fechamento de Caixa',
+        detalhes: observacao || `Caixa #${req.params.id}`,
+        criado_em: now
+      });
     });
-    db.insert('log_acoes', {
-      usuario_id,
-      usuario_nome: (db.findOne('usuarios', { id: usuario_id }) || {}).nome || '',
-      acao: 'Fechamento de Caixa',
-      detalhes: observacao || '',
-      criado_em: new Date().toISOString()
-    });
+    commit();
     res.json({ success: true });
   });
 

@@ -1,6 +1,6 @@
 {
   "name": "pdv-loja-roupas",
-  "version": "1.0.0",
+  "version": "1.7.0",
   "description": "Sistema de PDV para Loja de Roupas",
   "main": "electron/main.js",
   "scripts": {
@@ -19,9 +19,11 @@
     "better-sqlite3": "^12.9.0",
     "cors": "^2.8.5",
     "express": "^4.21.0",
+    "helmet": "^8.1.0",
     "jsbarcode": "^3.12.3",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.7",
+    "qrcode-generator": "^2.0.4",
     "zod": "^4.3.6"
   },
   "devDependencies": {
@@ -52,6 +54,7 @@
       "dist/**/*",
       "dist-electron/**/*",
       "electron/**/*",
+      "build/icon.png",
       "node_modules/**/*",
       "package.json"
     ],
@@ -73,7 +76,7 @@
           ]
         }
       ],
-      "icon": null
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,

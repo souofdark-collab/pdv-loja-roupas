@@ -1,32 +1,13 @@
 const express = require('express');
-
-function isToday(iso) {
-  return iso && iso.startsWith(new Date().toISOString().split('T')[0]);
-}
-
-function isThisWeek(iso) {
-  if (!iso) return false;
-  const d = new Date(iso);
-  const now = new Date();
-  const weekAgo = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
-  return d >= weekAgo;
-}
-
-function isThisMonth(iso) {
-  if (!iso) return false;
-  const now = new Date();
-  return iso.startsWith(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
-}
-
-function dateBetween(iso, inicio, fim) {
-  if (!iso) return false;
-  return iso >= inicio && iso <= fim + 'T23:59:59';
-}
+const { localDateString, isToday, isThisWeek, isThisMonth, dateBetween } = require('../date-utils');
+const { validateQuery, DateRangeQuerySchema } = require('../validation');
 
 module.exports = (db) => {
   const router = express.Router();
+  const dateGuard = validateQuery(DateRangeQuerySchema);
 
   router.get('/relatorios/dashboard', (req, res) => {
+    try {
     // Ignore cancelled/returned sales from dashboard figures — they aren't revenue.
     const vendasAll = db.select('vendas').filter(v => v && v.data && v.status !== 'cancelada' && v.status !== 'devolvida');
     const produtos = db.select('produtos');
@@ -82,7 +63,7 @@ module.exports = (db) => {
     for (let i = 6; i >= 0; i--) {
       const d = new Date();
       d.setDate(d.getDate() - i);
-      const diaStr = d.toISOString().split('T')[0];
+      const diaStr = localDateString(d);
       const diaVendasCorretas = vendas.filter(v => v.data && v.data.startsWith(diaStr));
       grafico7dias.push({
         dia: diaStr,
@@ -96,6 +77,30 @@ module.exports = (db) => {
     const taxasSemana = vendasSemana.reduce((s, v) => s + Number(v.valor_taxa_cartao || 0), 0);
     const taxasMes = vendasMes.reduce((s, v) => s + Number(v.valor_taxa_cartao || 0), 0);
 
+    // Aniversariantes do mês corrente. data_nascimento esperado em ISO
+    // 'YYYY-MM-DD'; clientes legados vêm com NULL e são pulados.
+    // Comparamos só o componente mês/dia — ano de nascimento é irrelevante
+    // pra esse card.
+    const mesCorrente = new Date().getMonth() + 1;
+    const aniversariantesMes = db.select('clientes')
+      .filter(c => {
+        if (!c.data_nascimento) return false;
+        const m = String(c.data_nascimento).match(/^\d{4}-(\d{2})-(\d{2})/);
+        if (!m) return false;
+        return Number(m[1]) === mesCorrente;
+      })
+      .map(c => {
+        const m = String(c.data_nascimento).match(/^\d{4}-(\d{2})-(\d{2})/);
+        return {
+          id: c.id,
+          nome: c.nome,
+          telefone: c.telefone || '',
+          dia: Number(m[2]),
+          mes: Number(m[1])
+        };
+      })
+      .sort((a, b) => a.dia - b.dia);
+
     res.json({
       vendas_hoje: { qtd: vendasHoje.length, valor: vendasHoje.reduce((s, v) => s + v.total, 0), taxas: taxasHoje },
       vendas_semana: { qtd: vendasSemana.length, valor: vendasSemana.reduce((s, v) => s + v.total, 0), taxas: taxasSemana },
@@ -104,15 +109,38 @@ module.exports = (db) => {
       top_produtos: topProdFinal,
       estoque_baixo: estoqueBaixo,
       ticket_medio: ticketMedio,
-      grafico_7dias: grafico7dias
+      grafico_7dias: grafico7dias,
+      aniversariantes_mes: aniversariantesMes
     });
+    } catch (err) {
+      // Captura qualquer erro inesperado (dado corrompido, divisão por zero, etc.)
+      // pra devolver mensagem útil no frontend em vez de o handler crashar
+      // silenciosamente. Stack vai pro console do main process.
+      console.error('[/relatorios/dashboard] erro:', err);
+      res.status(500).json({ error: `Falha ao montar dashboard: ${err.message}` });
+    }
   });
 
-  router.get('/relatorios/vendas', (req, res) => {
-    const { inicio, fim, forma_pagamento } = req.query;
+  router.get('/relatorios/vendas', dateGuard, (req, res) => {
+    const { inicio, fim, forma_pagamento, status } = req.query;
     let vendas = db.select('vendas');
     const clientes = db.select('clientes');
     const usuarios = db.select('usuarios');
+
+    // Filtro de status:
+    //   undefined / 'finalizada' → só vendas finalizadas (default — caso comum:
+    //     "vendas por período" não inclui canceladas).
+    //   'cancelada' → canceladas e devolvidas (relatório de canceladas).
+    //   'todas' → escape hatch (sem filtro).
+    // Mudança de default: callers anteriores que chamavam sem status viam tudo.
+    // Hoje só Relatorios.jsx consome; revisado.
+    const statusFilter = status || 'finalizada';
+    if (statusFilter === 'finalizada') {
+      vendas = vendas.filter(v => v.status === 'finalizada');
+    } else if (statusFilter === 'cancelada') {
+      vendas = vendas.filter(v => v.status === 'cancelada' || v.status === 'devolvida');
+    }
+    // 'todas' → sem filtro
 
     if (inicio) vendas = vendas.filter(v => v.data >= inicio);
     if (fim) vendas = vendas.filter(v => dateBetween(v.data, inicio || v.data, fim));
@@ -123,19 +151,20 @@ module.exports = (db) => {
     const result = vendas.map(v => ({
       ...v,
       cliente_nome: (clientes.find(c => c.id === v.cliente_id) || {}).nome || null,
-      usuario_nome: (usuarios.find(u => u.id === v.usuario_id) || {}).nome || ''
+      usuario_nome: (usuarios.find(u => u.id === v.usuario_id) || {}).nome || '',
+      vendedor_nome: v.vendedor_id ? ((usuarios.find(u => u.id === v.vendedor_id) || {}).nome || '') : ''
     }));
 
     const totalGeral = result.reduce((s, v) => s + v.total, 0);
     res.json({ vendas: result, resumo: { total_geral: totalGeral, qtd: result.length } });
   });
 
-  router.get('/relatorios/produtos', (req, res) => {
+  router.get('/relatorios/produtos', dateGuard, (req, res) => {
     const { tipo, inicio, fim } = req.query;
     const produtos = db.select('produtos');
     const categorias = db.select('categorias');
     const vendaItens = db.select('venda_itens');
-    const vendas = db.select('vendas');
+    const vendas = db.select('vendas').filter(v => v.status !== 'cancelada' && v.status !== 'devolvida');
 
     if (tipo === 'mais-vendidos') {
       const filteredVendas = (inicio && fim) ? vendas.filter(v => dateBetween(v.data, inicio, fim)) : vendas;
@@ -177,7 +206,7 @@ module.exports = (db) => {
       const filteredVendas = (inicio && fim) ? vendas.filter(v => dateBetween(v.data, inicio, fim)) : vendas;
       const vendedorMap = {};
       filteredVendas.forEach(v => {
-        const uid = v.usuario_id || 'sem-vendedor';
+        const uid = v.vendedor_id || v.usuario_id || 'sem-vendedor';
         if (!vendedorMap[uid]) vendedorMap[uid] = { usuario_id: uid, nome: '', qtd_vendas: 0, total: 0 };
         vendedorMap[uid].qtd_vendas++;
         vendedorMap[uid].total += v.total;
@@ -194,7 +223,7 @@ module.exports = (db) => {
   });
 
   // Fechamento de Caixa
-  router.get('/relatorios/fechamento', (req, res) => {
+  router.get('/relatorios/fechamento', dateGuard, (req, res) => {
     const { data, data_inicio, data_fim } = req.query;
 
     let inicio, fim;
@@ -202,7 +231,7 @@ module.exports = (db) => {
       inicio = data_inicio;
       fim = data_fim;
     } else {
-      const d = data || new Date().toISOString().split('T')[0];
+      const d = data || localDateString();
       inicio = d;
       fim = d;
     }
@@ -237,7 +266,11 @@ module.exports = (db) => {
     const totalVendas = vendas.reduce((s, v) => s + Number(v.total), 0);
     const totalDespesas = despesas.reduce((s, d) => s + Number(d.valor), 0);
     const totalTaxasCartao = vendas.reduce((s, v) => s + Number(v.valor_taxa_cartao || 0), 0);
-    const dinheiroEmCaixa = (porPagamento.find(p => p.nome.toLowerCase().includes('dinheiro')) || {}).total || 0;
+    // "Dinheiro em Caixa" = total bruto de vendas finalizadas (qualquer forma:
+    // dinheiro, cartão, pix, fiado). Antes filtrava só forma_pagamento contendo
+    // "dinheiro", mas a regra de negócio é exibir o total que entrou em caixa
+    // por todas as vendas. Devoluções/cancelamentos já estão fora de `vendas`.
+    const dinheiroEmCaixa = totalVendas;
     const ticketMedio = vendas.length > 0 ? totalVendas / vendas.length : 0;
     const liquidoFinal = totalVendas - totalDespesas - totalDevolucoes - totalTaxasCartao;
 
@@ -273,13 +306,17 @@ module.exports = (db) => {
         cliente: v.cliente_id || null,
         usuario_nome: (usuarios.find(u => u.id === v.usuario_id) || {}).nome || '',
         forma_pagamento: v.forma_pagamento,
-        total: v.total
+        parcelas: v.parcelas || null,
+        total: v.total,
+        taxa_cartao_pct: Number(v.taxa_cartao_pct || 0),
+        valor_taxa_cartao: Number(v.valor_taxa_cartao || 0),
+        valor_liquido: Number(v.valor_liquido != null ? v.valor_liquido : v.total)
       }))
     });
   });
 
   // Relatório de comissões por vendedor
-  router.get('/relatorios/comissoes', (req, res) => {
+  router.get('/relatorios/comissoes', dateGuard, (req, res) => {
     const { data_inicio, data_fim } = req.query;
     const inRange = (dateStr) => {
       if (!dateStr) return false;
@@ -297,7 +334,8 @@ module.exports = (db) => {
           if (v.vendedor_id != null && v.vendedor_id !== '') return Number(v.vendedor_id) === u.id;
           return v.usuario_id === u.id;
         });
-        const totalVendas = vendasVendedor.reduce((s, v) => s + Number(v.total), 0);
+        // Comissão não incide sobre frete (migration 014): base = total − frete.
+        const totalVendas = vendasVendedor.reduce((s, v) => s + (Number(v.total) - Number(v.frete || 0)), 0);
         const comissaoValor = totalVendas * (Number(u.comissao) / 100);
         return {
           usuario_id: u.id,
@@ -316,7 +354,7 @@ module.exports = (db) => {
   });
 
   // Margem de lucro por produto (período)
-  router.get('/relatorios/margem-lucro', (req, res) => {
+  router.get('/relatorios/margem-lucro', dateGuard, (req, res) => {
     const { data_inicio, data_fim } = req.query;
     const inRange = (iso) => {
       if (!iso) return false;
@@ -353,7 +391,7 @@ module.exports = (db) => {
   });
 
   // Ranking de clientes por valor comprado
-  router.get('/relatorios/ranking-clientes', (req, res) => {
+  router.get('/relatorios/ranking-clientes', dateGuard, (req, res) => {
     const { data_inicio, data_fim } = req.query;
     const inRange = (iso) => {
       if (!iso) return false;
@@ -439,6 +477,56 @@ module.exports = (db) => {
     const anterior = agrega(prefAnt);
     const variacao_pct = anterior.total > 0 ? ((atual.total - anterior.total) / anterior.total) * 100 : null;
     res.json({ mes_atual: prefAtual, mes_anterior: prefAnt, atual, anterior, variacao_pct });
+  });
+
+  // Saída de notas fiscais (NFC-e autorizadas) por período — filtro mensal na UI.
+  // Data-base é a competência fiscal: quando a nota saiu (autorização), caindo
+  // para emissão/criação se não houver. Só notas 'autorizada' (as que
+  // efetivamente saíram); rejeitada/erro/cancelada ficam de fora.
+  router.get('/relatorios/notas-fiscais', dateGuard, (req, res) => {
+    const { inicio, fim } = req.query;
+    const vendas = db.select('vendas');
+    const clientes = db.select('clientes');
+    const usuarios = db.select('usuarios');
+
+    // Competência da nota: dia (YYYY-MM-DD) da autorização/emissão/criação.
+    const competenciaDe = (n) => {
+      const ref = n.data_autorizacao || n.data_emissao || n.criado_em;
+      return ref ? String(ref).split('T')[0] : null;
+    };
+
+    const notas = db.select('notas_fiscais')
+      .filter(n => n.status === 'autorizada')
+      .filter(n => {
+        const dia = competenciaDe(n);
+        if (!dia) return false;
+        if (inicio && dia < inicio) return false;
+        if (fim && !dateBetween(dia, inicio || dia, fim)) return false;
+        return true;
+      })
+      .map(n => {
+        const v = vendas.find(x => x.id === n.venda_id) || null;
+        const c = v && v.cliente_id ? clientes.find(cl => cl.id === v.cliente_id) : null;
+        const u = n.usuario_id ? usuarios.find(us => us.id === n.usuario_id) : null;
+        const dia = competenciaDe(n);
+        return {
+          id: n.id,
+          venda_id: n.venda_id,
+          numero: n.numero,
+          serie: n.serie,
+          chave: n.chave || '',
+          data: n.data_autorizacao || n.data_emissao || n.criado_em,
+          competencia: dia,
+          cliente_nome: c ? c.nome : null,
+          usuario_nome: u ? u.nome : '',
+          valor: v ? Number(v.total) || 0 : 0,
+          status: n.status
+        };
+      })
+      .sort((a, b) => (a.numero || 0) - (b.numero || 0));
+
+    const valorTotal = notas.reduce((s, n) => s + n.valor, 0);
+    res.json({ notas, resumo: { qtd: notas.length, valor_total: valorTotal } });
   });
 
   // Alertas de estoque mínimo

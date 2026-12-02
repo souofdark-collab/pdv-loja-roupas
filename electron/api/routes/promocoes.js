@@ -1,4 +1,9 @@
 const express = require('express');
+const {
+  validate,
+  PromocaoCreateSchema,
+  PromocaoUpdateSchema
+} = require('../validation');
 
 module.exports = (db) => {
   const router = express.Router();
@@ -20,59 +25,78 @@ module.exports = (db) => {
     res.json(result);
   });
 
-  router.post('/promocoes', (req, res) => {
-    const { nome, tipo, valor, inicio, fim, aplicavel_a, ativa } = req.body;
-    const result = db.insert('promocoes', {
-      nome, tipo, valor, inicio: inicio || null, fim: fim || null,
-      aplicavel_a: aplicavel_a || 'tudo', ativa: ativa !== undefined ? ativa : 1
-    });
-
-    const promocaoId = result.lastInsertRowid;
-
-    // Insert rules
-    const regras = req.body.regras || [];
-    for (const regra of regras) {
-      if (regra.produto_id || regra.categoria_id) {
-        db.insert('promocoes_regras', {
-          promocao_id: promocaoId,
-          categoria_id: regra.categoria_id ? Number(regra.categoria_id) : null,
-          produto_id: regra.produto_id ? Number(regra.produto_id) : null
-        });
-      }
-    }
-
-    res.json({ id: promocaoId, ...req.body });
-  });
-
-  router.put('/promocoes/:id', (req, res) => {
+  router.post('/promocoes', validate(PromocaoCreateSchema), (req, res) => {
     const { nome, tipo, valor, inicio, fim, aplicavel_a, ativa, regras } = req.body;
-    db.update('promocoes', req.params.id, {
-      nome, tipo, valor, inicio: inicio || null, fim: fim || null,
-      aplicavel_a, ativa: ativa !== undefined ? ativa : 1
-    });
-    // Update rules: delete existing then re-insert
-    if (Array.isArray(regras)) {
-      const existing = db.select('promocoes_regras').filter(r => r.promocao_id === Number(req.params.id));
-      for (const r of existing) db.delete('promocoes_regras', r.id);
-      for (const regra of regras) {
+
+    const run = db.transaction(() => {
+      const result = db.insert('promocoes', {
+        nome, tipo, valor,
+        inicio: inicio || null,
+        fim: fim || null,
+        aplicavel_a: aplicavel_a || 'tudo',
+        ativa: ativa !== undefined ? (ativa === true ? 1 : ativa === false ? 0 : Number(ativa)) : 1
+      });
+      const promocaoId = result.lastInsertRowid;
+      for (const regra of (regras || [])) {
         if (regra.produto_id || regra.categoria_id) {
           db.insert('promocoes_regras', {
-            promocao_id: Number(req.params.id),
-            categoria_id: regra.categoria_id || null,
+            promocao_id: promocaoId,
+            categoria_id: regra.categoria_id ? Number(regra.categoria_id) : null,
             produto_id: regra.produto_id ? Number(regra.produto_id) : null
           });
         }
       }
-    }
-    res.json({ id: Number(req.params.id), ...req.body });
+      return promocaoId;
+    });
+    const promocaoId = run();
+
+    res.json({ id: promocaoId, ...req.body });
+  });
+
+  router.put('/promocoes/:id', validate(PromocaoUpdateSchema), (req, res) => {
+    const { nome, tipo, valor, inicio, fim, aplicavel_a, ativa, regras } = req.body;
+    const id = Number(req.params.id);
+
+    const run = db.transaction(() => {
+      const updates = {};
+      if (nome !== undefined) updates.nome = nome;
+      if (tipo !== undefined) updates.tipo = tipo;
+      if (valor !== undefined) updates.valor = valor;
+      if (inicio !== undefined) updates.inicio = inicio || null;
+      if (fim !== undefined) updates.fim = fim || null;
+      if (aplicavel_a !== undefined) updates.aplicavel_a = aplicavel_a;
+      if (ativa !== undefined) {
+        updates.ativa = ativa === true ? 1 : ativa === false ? 0 : Number(ativa);
+      }
+      if (Object.keys(updates).length > 0) db.update('promocoes', id, updates);
+
+      if (Array.isArray(regras)) {
+        const existing = db.select('promocoes_regras').filter(r => r.promocao_id === id);
+        for (const r of existing) db.delete('promocoes_regras', r.id);
+        for (const regra of regras) {
+          if (regra.produto_id || regra.categoria_id) {
+            db.insert('promocoes_regras', {
+              promocao_id: id,
+              categoria_id: regra.categoria_id ? Number(regra.categoria_id) : null,
+              produto_id: regra.produto_id ? Number(regra.produto_id) : null
+            });
+          }
+        }
+      }
+    });
+    run();
+
+    res.json({ id, ...req.body });
   });
 
   router.delete('/promocoes/:id', (req, res) => {
-    const regras = db.select('promocoes_regras').filter(r => r.promocao_id === Number(req.params.id));
-    for (const r of regras) {
-      db.delete('promocoes_regras', r.id);
-    }
-    db.delete('promocoes', req.params.id);
+    const id = Number(req.params.id);
+    const run = db.transaction(() => {
+      const regras = db.select('promocoes_regras').filter(r => r.promocao_id === id);
+      for (const r of regras) db.delete('promocoes_regras', r.id);
+      db.delete('promocoes', id);
+    });
+    run();
     res.json({ success: true });
   });
 

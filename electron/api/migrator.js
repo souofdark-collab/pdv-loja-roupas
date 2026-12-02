@@ -4,7 +4,10 @@ const path = require('path');
 // Applies pending .sql files from electron/api/migrations in order.
 // Each file is identified by its numeric prefix (e.g. 001_initial.sql → version 1).
 // Applied versions are tracked in schema_migrations(version INTEGER PRIMARY KEY, name TEXT, applied_at TEXT).
-function runMigrations(sqliteDb, migrationsDir) {
+// Lista migrations pendentes sem aplicar nada. Usado pelo `db.init()` pra
+// decidir se vale fazer um snapshot pré-migration (proteção em caso de upgrade
+// que altera schema e algo der errado).
+function getPendingMigrations(sqliteDb, migrationsDir) {
   sqliteDb.exec(`
     CREATE TABLE IF NOT EXISTS schema_migrations (
       version INTEGER PRIMARY KEY,
@@ -30,6 +33,11 @@ function runMigrations(sqliteDb, migrationsDir) {
       pending.push({ version, name: m[2], file });
     }
   }
+  return pending;
+}
+
+function runMigrations(sqliteDb, migrationsDir) {
+  const pending = getPendingMigrations(sqliteDb, migrationsDir);
 
   if (pending.length === 0) return { appliedNow: [] };
 
@@ -49,4 +57,4 @@ function runMigrations(sqliteDb, migrationsDir) {
   return { appliedNow };
 }
 
-module.exports = { runMigrations };
+module.exports = { runMigrations, getPendingMigrations };

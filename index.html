@@ -3,6 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Content Security Policy (Fase 3).
+      • script-src: 'self' + 'unsafe-inline' (Vite injeta inline em dev e o
+        cupom/DANFCE renderiza HTML estático com CSS inline) + ws://localhost:5173
+        para HMR do Vite. Sem 'unsafe-eval' — Vite não usa em produção.
+      • connect-src: localhost (API + HMR Vite) + Focus NFe (chamada direta
+        do renderer não acontece hoje, mas evita romper se algum dia ocorrer).
+      • img-src: 'self' + data: (logo via base64, QR Code via gif inline).
+      • style-src: 'self' + 'unsafe-inline' (CSS inline em receipt/danfce).
+      • object-src: 'none' (sem plugins).
+      • base-uri: 'self'.
+      Sem 'frame-ancestors': já coberto por X-Frame-Options do Helmet.
+      Em dev (Vite :5173), websocket de HMR exige `ws:` em connect-src.
+    -->
+    <meta http-equiv="Content-Security-Policy" content="
+      default-src 'self';
+      script-src 'self' 'unsafe-inline';
+      style-src 'self' 'unsafe-inline';
+      img-src 'self' data:;
+      connect-src 'self' http://localhost:3001 http://localhost:5173 ws://localhost:5173 https://api.focusnfe.com.br https://homologacao.focusnfe.com.br;
+      object-src 'none';
+      base-uri 'self';
+      form-action 'self';
+    " />
     <title>TS Concept PDV</title>
   </head>
   <body>

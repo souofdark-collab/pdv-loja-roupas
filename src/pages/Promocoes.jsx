@@ -1,206 +1,446 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
+import { getErrorMessage } from '../utils/errors';
+import { useEscapeKey } from '../utils/useEscapeKey';
 
 export default function Promocoes() {
-  const [promocoes, setPromocoes] = useState([]);
-  const [categorias, setCategorias] = useState([]);
-  const [produtos, setProdutos] = useState([]);
-  const [showForm, setShowForm] = useState(false);
-  const [editingId, setEditingId] = useState(null);
-  const [form, setForm] = useState({
-    nome: '', tipo: 'percentual', valor: '', inicio: '', fim: '', aplicavel_a: 'tudo', ativa: 1
+  const [i, l] = useState([]);
+  const [f, h] = useState([]);
+  const [y, p] = useState([]);
+  const [j, g] = useState(false);
+  const [m, a] = useState(null);
+  const [s, d] = useState({
+    nome: '',
+    tipo: 'percentual',
+    valor: '',
+    inicio: '',
+    fim: '',
+    aplicavel_a: 'tudo',
+    ativa: 1,
   });
-  const [regras, setRegras] = useState([]);
-  const { askConfirm, modalEl } = useModal();
-
+  const [u, v] = useState([]);
+  const { askConfirm, showAlert, withLoading, modalEl } = useModal();
+  useEscapeKey(j, () => {
+    d({
+      nome: '',
+      tipo: 'percentual',
+      valor: '',
+      inicio: '',
+      fim: '',
+      aplicavel_a: 'tudo',
+      ativa: 1,
+    });
+    v([]);
+    g(false);
+    a(null);
+  });
   useEffect(() => {
-    loadData();
+    A();
   }, []);
-
-  const loadData = () => {
-    window.api.get('/api/promocoes').then(setPromocoes);
-    window.api.get('/api/categorias').then(setCategorias);
-    window.api.get('/api/produtos').then(setProdutos);
+  const A = () => {
+    window.api.get('/api/promocoes').then(l);
+    window.api.get('/api/categorias').then(h);
+    window.api.get('/api/produtos').then(p);
   };
-
-  const handleOpenForm = (promocao = null) => {
-    if (promocao) {
-      setEditingId(promocao.id);
-      setForm({
-        nome: promocao.nome,
-        tipo: promocao.tipo,
-        valor: promocao.valor,
-        inicio: promocao.inicio || '',
-        fim: promocao.fim || '',
-        aplicavel_a: promocao.aplicavel_a,
-        ativa: promocao.ativa
+  const $ = (S = null) => {
+    if (S) {
+      a(S.id);
+      d({
+        nome: S.nome,
+        tipo: S.tipo,
+        valor: S.valor,
+        inicio: S.inicio || '',
+        fim: S.fim || '',
+        aplicavel_a: S.aplicavel_a,
+        ativa: S.ativa,
       });
-      // Load existing rules before showing form to avoid flicker
-      window.api.get(`/api/promocoes/${promocao.id}/regras`)
-        .then(r => { setRegras(r || []); setShowForm(true); })
-        .catch(() => { setRegras([]); setShowForm(true); });
+      window.api
+        .get(`/api/promocoes/${S.id}/regras`)
+        .then((E) => {
+          v(E || []);
+          g(true);
+        })
+        .catch(() => {
+          v([]);
+          g(true);
+        });
       return;
     } else {
-      setEditingId(null);
-      setForm({ nome: '', tipo: 'percentual', valor: '', inicio: '', fim: '', aplicavel_a: 'tudo', ativa: 1 });
-      setRegras([]);
-    }
-    setShowForm(true);
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (editingId) {
-      await window.api.put(`/api/promocoes/${editingId}`, {
-        ...form,
-        valor: Number(form.valor),
-        ativa: Number(form.ativa),
-        regras: regras
+      a(null);
+      d({
+        nome: '',
+        tipo: 'percentual',
+        valor: '',
+        inicio: '',
+        fim: '',
+        aplicavel_a: 'tudo',
+        ativa: 1,
       });
+      v([]);
+    }
+    g(true);
+  };
+  const ee = async (S) => {
+    S.preventDefault();
+    const E = {
+      ...s,
+      valor: Number(s.valor),
+      ativa: Number(s.ativa),
+      regras: u,
+    };
+    try {
+      await withLoading('Salvando promoção...', () =>
+        m ? window.api.put(`/api/promocoes/${m}`, E) : window.api.post('/api/promocoes', E),
+      );
+      d({
+        nome: '',
+        tipo: 'percentual',
+        valor: '',
+        inicio: '',
+        fim: '',
+        aplicavel_a: 'tudo',
+        ativa: 1,
+      });
+      v([]);
+      g(false);
+      a(null);
+      A();
+    } catch (I) {
+      const G = getErrorMessage(I);
+      showAlert(G, {
+        title: 'Erro ao salvar',
+        danger: true,
+      });
+    }
+  };
+  const J = () => {
+    if (s.aplicavel_a === 'categoria') {
+      v([
+        ...u,
+        {
+          categoria_id: '',
+          produto_id: null,
+        },
+      ]);
     } else {
-      await window.api.post('/api/promocoes', {
-        ...form,
-        valor: Number(form.valor),
-        ativa: Number(form.ativa),
-        regras: regras
-      });
-    }
-    setForm({ nome: '', tipo: 'percentual', valor: '', inicio: '', fim: '', aplicavel_a: 'tudo', ativa: 1 });
-    setRegras([]);
-    setShowForm(false);
-    setEditingId(null);
-    loadData();
-  };
-
-  const addRegra = () => {
-    if (form.aplicavel_a === 'categoria') {
-      setRegras([...regras, { categoria_id: '', produto_id: null }]);
-    } else if (form.aplicavel_a === 'produto') {
-      setRegras([...regras, { categoria_id: null, produto_id: '' }]);
+      if (s.aplicavel_a === 'produto') {
+        v([
+          ...u,
+          {
+            categoria_id: null,
+            produto_id: '',
+          },
+        ]);
+      }
     }
   };
-
-  const updateRegra = (index, field, value) => {
-    setRegras(regras.map((r, i) => i === index ? { ...r, [field]: value } : r));
+  const z = (S, E, I) => {
+    v(
+      u.map((G, te) =>
+        te === S
+          ? {
+              ...G,
+              [E]: I,
+            }
+          : G,
+      ),
+    );
   };
-
-  const handleDelete = async (id) => {
+  const T = async (S) => {
     askConfirm('Excluir esta promoção?', async () => {
-      await window.api.delete(`/api/promocoes/${id}`);
-      loadData();
+      try {
+        await window.api.delete(`/api/promocoes/${S}`);
+        A();
+      } catch (E) {
+        const I = getErrorMessage(E);
+        showAlert(I, {
+          title: 'Erro ao excluir',
+          danger: true,
+        });
+      }
     });
   };
-
-  const formatCurrency = (v) => `R$ ${Number(v).toFixed(2)}`;
-
+  const q = (S) => `R$ ${Number(S).toFixed(2)}`;
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 24,
+        }}
+      >
         <h1>Promoções</h1>
-        <button className="btn-primary" onClick={() => handleOpenForm()}>
-          {showForm ? 'Cancelar' : '+ Nova Promoção'}
+        <button className="btn-primary" onClick={() => $()}>
+          + Nova Promoção
         </button>
       </div>
-
-      {showForm && (
-        <div className="card" style={{ marginBottom: 24 }}>
-          <h3 style={{ marginBottom: 16 }}>{editingId ? 'Editar Promoção' : 'Nova Promoção'}</h3>
-          <form onSubmit={handleSubmit}>
-            <div className="form-row">
-              <div className="form-group" style={{ flex: 2 }}>
-                <label>Nome *</label>
-                <input type="text" autoComplete="off" value={form.nome} onChange={e => setForm({...form, nome: e.target.value})} required />
+      {j && (
+        <div className="modal-overlay">
+          <div
+            className="modal"
+            onClick={(S) => S.stopPropagation()}
+            style={{
+              maxWidth: 820,
+              width: '92vw',
+              maxHeight: '88vh',
+              overflowY: 'auto',
+            }}
+          >
+            <h3
+              style={{
+                marginBottom: 16,
+              }}
+            >
+              {m ? 'Editar Promoção' : 'Nova Promoção'}
+            </h3>
+            <form onSubmit={ee}>
+              <div className="form-row">
+                <div
+                  className="form-group"
+                  style={{
+                    flex: 2,
+                  }}
+                >
+                  <label>Nome *</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    value={s.nome}
+                    onChange={(S) =>
+                      d({
+                        ...s,
+                        nome: S.target.value,
+                      })
+                    }
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Tipo *</label>
+                  <select
+                    value={s.tipo}
+                    onChange={(S) =>
+                      d({
+                        ...s,
+                        tipo: S.target.value,
+                      })
+                    }
+                  >
+                    <option value="percentual">Percentual (%)</option>
+                    <option value="valor">Valor Fixo (R$)</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label>Valor *</label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={s.valor}
+                    onChange={(S) =>
+                      d({
+                        ...s,
+                        valor: S.target.value,
+                      })
+                    }
+                    required
+                  />
+                </div>
               </div>
+              <div className="form-row">
+                <div className="form-group">
+                  <label>Início</label>
+                  <input
+                    type="date"
+                    value={s.inicio}
+                    onChange={(S) =>
+                      d({
+                        ...s,
+                        inicio: S.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Fim</label>
+                  <input
+                    type="date"
+                    value={s.fim}
+                    onChange={(S) =>
+                      d({
+                        ...s,
+                        fim: S.target.value,
+                      })
+                    }
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Aplicável a</label>
+                  <select
+                    value={s.aplicavel_a}
+                    onChange={(S) =>
+                      d({
+                        ...s,
+                        aplicavel_a: S.target.value,
+                        regras: [],
+                      })
+                    }
+                  >
+                    <option value="tudo">Toda a Loja</option>
+                    <option value="categoria">Categoria Específica</option>
+                    <option value="produto">Produto Específico</option>
+                  </select>
+                </div>
+              </div>
+              {s.aplicavel_a !== 'tudo' && (
+                <div className="form-group">
+                  <label>Regras</label>
+                  {u.map((S, E) => (
+                    <div
+                      key={E}
+                      style={{
+                        display: 'flex',
+                        gap: 8,
+                        marginBottom: 8,
+                      }}
+                    >
+                      {s.aplicavel_a === 'categoria' && (
+                        <select value={S.categoria_id} onChange={(I) => z(E, 'categoria_id', I.target.value)}>
+                          <option value="">Selecione categoria...</option>
+                          {f.map((I) => (
+                            <option key={I.id} value={I.id}>
+                              {I.nome}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                      {s.aplicavel_a === 'produto' && (
+                        <select value={S.produto_id} onChange={(I) => z(E, 'produto_id', I.target.value)}>
+                          <option value="">Selecione produto...</option>
+                          {y.map((I) => (
+                            <option key={I.id} value={I.id}>
+                              {I.nome}
+                            </option>
+                          ))}
+                        </select>
+                      )}
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={J}
+                    style={{
+                      marginTop: 8,
+                    }}
+                  >
+                    + Adicionar Regra
+                  </button>
+                </div>
+              )}
               <div className="form-group">
-                <label>Tipo *</label>
-                <select value={form.tipo} onChange={e => setForm({...form, tipo: e.target.value})}>
-                  <option value="percentual">Percentual (%)</option>
-                  <option value="valor">Valor Fixo (R$)</option>
+                <label>Status</label>
+                <select
+                  value={s.ativa}
+                  onChange={(S) =>
+                    d({
+                      ...s,
+                      ativa: Number(S.target.value),
+                    })
+                  }
+                >
+                  <option value={1}>Ativa</option>
+                  <option value={0}>Inativa</option>
                 </select>
               </div>
-              <div className="form-group">
-                <label>Valor *</label>
-                <input type="number" step="0.01" value={form.valor} onChange={e => setForm({...form, valor: e.target.value})} required />
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 10,
+                  justifyContent: 'flex-end',
+                  marginTop: 8,
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    g(false);
+                    a(null);
+                  }}
+                >
+                  Cancelar
+                </button>
+                <button type="submit" className="btn-success">
+                  {m ? 'Atualizar Promoção' : 'Salvar Promoção'}
+                </button>
               </div>
-            </div>
-            <div className="form-row">
-              <div className="form-group">
-                <label>Início</label>
-                <input type="date" value={form.inicio} onChange={e => setForm({...form, inicio: e.target.value})} />
-              </div>
-              <div className="form-group">
-                <label>Fim</label>
-                <input type="date" value={form.fim} onChange={e => setForm({...form, fim: e.target.value})} />
-              </div>
-              <div className="form-group">
-                <label>Aplicável a</label>
-                <select value={form.aplicavel_a} onChange={e => setForm({...form, aplicavel_a: e.target.value, regras: [] })}>
-                  <option value="tudo">Toda a Loja</option>
-                  <option value="categoria">Categoria Específica</option>
-                  <option value="produto">Produto Específico</option>
-                </select>
-              </div>
-            </div>
-
-            {form.aplicavel_a !== 'tudo' && (
-              <div className="form-group">
-                <label>Regras</label>
-                {regras.map((regra, i) => (
-                  <div key={i} style={{ display: 'flex', gap: 8, marginBottom: 8 }}>
-                    {form.aplicavel_a === 'categoria' && (
-                      <select value={regra.categoria_id} onChange={e => updateRegra(i, 'categoria_id', e.target.value)}>
-                        <option value="">Selecione categoria...</option>
-                        {categorias.map(c => <option key={c.id} value={c.id}>{c.nome}</option>)}
-                      </select>
-                    )}
-                    {form.aplicavel_a === 'produto' && (
-                      <select value={regra.produto_id} onChange={e => updateRegra(i, 'produto_id', e.target.value)}>
-                        <option value="">Selecione produto...</option>
-                        {produtos.map(p => <option key={p.id} value={p.id}>{p.nome}</option>)}
-                      </select>
-                    )}
-                  </div>
-                ))}
-                <button type="button" className="btn-secondary" onClick={addRegra} style={{ marginTop: 8 }}>+ Adicionar Regra</button>
-              </div>
-            )}
-
-            <div className="form-group">
-              <label>Status</label>
-              <select value={form.ativa} onChange={e => setForm({...form, ativa: Number(e.target.value)})}>
-                <option value={1}>Ativa</option>
-                <option value={0}>Inativa</option>
-              </select>
-            </div>
-
-            <button type="submit" className="btn-success">{editingId ? 'Atualizar Promoção' : 'Salvar Promoção'}</button>
-          </form>
+            </form>
+          </div>
         </div>
       )}
-
       <div className="card">
-        <div style={{ maxHeight: 480, overflowY: 'auto' }}>
+        <div
+          style={{
+            maxHeight: 480,
+            overflowY: 'auto',
+          }}
+        >
           <table>
             <thead>
-              <tr><th>Nome</th><th>Tipo</th><th>Valor</th><th>Início</th><th>Fim</th><th>Aplicável</th><th>Status</th><th>Ações</th></tr>
+              <tr>
+                <th>Nome</th>
+                <th>Tipo</th>
+                <th>Valor</th>
+                <th>Início</th>
+                <th>Fim</th>
+                <th>Aplicável</th>
+                <th>Status</th>
+                <th>Ações</th>
+              </tr>
             </thead>
             <tbody>
-              {promocoes.map(p => (
-                <tr key={p.id}>
-                  <td>{p.nome}</td>
-                  <td>{p.tipo === 'percentual' ? '%' : 'R$'}</td>
-                  <td>{p.tipo === 'percentual' ? `${p.valor}%` : formatCurrency(p.valor)}</td>
-                  <td>{p.inicio ? new Date(p.inicio).toLocaleDateString('pt-BR') : '-'}</td>
-                  <td>{p.fim ? new Date(p.fim).toLocaleDateString('pt-BR') : '-'}</td>
-                  <td>{p.aplicavel_a}</td>
+              {i.map((S) => (
+                <tr key={S.id}>
+                  <td>{S.nome}</td>
+                  <td>{S.tipo === 'percentual' ? '%' : 'R$'}</td>
+                  <td>{S.tipo === 'percentual' ? `${S.valor}%` : q(S.valor)}</td>
+                  <td>{S.inicio ? new Date(S.inicio).toLocaleDateString('pt-BR') : '-'}</td>
+                  <td>{S.fim ? new Date(S.fim).toLocaleDateString('pt-BR') : '-'}</td>
+                  <td>{S.aplicavel_a}</td>
                   <td>
-                    {p.ativa ? <span className="badge badge-success">Ativa</span> : <span className="badge badge-danger">Inativa</span>}
+                    {S.ativa ? (
+                      <span className="badge badge-success">Ativa</span>
+                    ) : (
+                      <span className="badge badge-danger">Inativa</span>
+                    )}
                   </td>
-                  <td style={{ display: 'flex', gap: 4 }}>
-                    <button className="btn-warning" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => handleOpenForm(p)}>
+                  <td
+                    style={{
+                      display: 'flex',
+                      gap: 4,
+                    }}
+                  >
+                    <button
+                      className="btn-warning"
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: 12,
+                      }}
+                      onClick={() => $(S)}
+                    >
                       Editar
                     </button>
-                    <button className="btn-danger" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => handleDelete(p.id)}>
+                    <button
+                      className="btn-danger"
+                      style={{
+                        padding: '4px 10px',
+                        fontSize: 12,
+                      }}
+                      onClick={() => T(S.id)}
+                    >
                       Excluir
                     </button>
                   </td>
@@ -208,10 +448,19 @@ export default function Promocoes() {
               ))}
             </tbody>
           </table>
-          {promocoes.length === 0 && <p style={{ textAlign: 'center', padding: 20, color: 'var(--text-secondary)' }}>Nenhuma promoção cadastrada</p>}
+          {i.length === 0 && (
+            <p
+              style={{
+                textAlign: 'center',
+                padding: 20,
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Nenhuma promoção cadastrada
+            </p>
+          )}
         </div>
       </div>
-
       {modalEl}
     </div>
   );
