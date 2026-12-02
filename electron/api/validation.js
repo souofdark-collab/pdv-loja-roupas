@@ -33,7 +33,20 @@ const VendaCreateSchema = z.object({
   parcelas: numericPositiveInt.nullable().optional(),
   desconto: numericNonNegative.optional().default(0),
   frete: numericNonNegative.optional().default(0),
-  itens: z.array(VendaItemSchema).min(1)
+  itens: z.array(VendaItemSchema).min(1),
+  // Pagamento misto: 2 a 3 formas cuja soma fecha com o total da venda.
+  pagamentos: z.array(z.object({
+    forma_pagamento: z.string().min(1),
+    valor: numericPositive,
+    parcelas: numericPositiveInt.nullable().optional()
+  })).min(2).max(3).optional(),
+  // Vencimento do fiado (AAAA-MM-DD). Sem ele, 30 dias.
+  vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+  // Senha de gerente/admin quando o desconto passa do limite configurado.
+  admin_credentials: z.object({
+    login: z.string().min(1),
+    senha: z.string().min(1)
+  }).optional()
 });
 
 // VendaUpdate aceita `admin_credentials` para o fluxo de elevação no
@@ -46,7 +59,9 @@ const VendaUpdateSchema = z.object({
   admin_credentials: z.object({
     login: z.string().min(1),
     senha: z.string().min(1)
-  }).optional()
+  }).optional(),
+  // Confirma o cancelamento da venda mesmo que a SEFAZ recuse cancelar a NFC-e.
+  cancelar_sem_nota: z.boolean().optional()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -200,15 +215,21 @@ const FiadoPagamentoSchema = z.object({
 // ─────────────────────────────────────────────────────────────────────────────
 
 const CaixaAberturaSchema = z.object({
-  usuario_id: numericPositiveInt,
+  usuario_id: numericPositiveInt.nullable().optional(),
   valor_inicial: numericNonNegative.optional().default(0),
   observacao: z.string().nullable().optional()
 });
 
 const CaixaFechamentoSchema = z.object({
   usuario_id: numericPositiveInt.nullable().optional(),
-  valor_final: numericNonNegative.optional(),
+  valor_final: numericNonNegative.nullable().optional(),
   observacao: z.string().nullable().optional()
+});
+
+const CaixaMovimentoSchema = z.object({
+  tipo: z.enum(['sangria', 'suprimento']),
+  valor: numericPositive,
+  motivo: z.string().max(200).nullable().optional()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -222,6 +243,7 @@ const ClienteCreateSchema = z.object({
   email: z.string().nullable().optional().default(''),
   endereco: z.string().nullable().optional().default(''),
   data_nascimento: z.string().nullable().optional(),
+  limite_credito: numericNonNegative.optional().default(0),
   criado_por_usuario_id: numericPositiveInt.nullable().optional()
 });
 
@@ -231,7 +253,8 @@ const ClienteUpdateSchema = z.object({
   telefone: z.string().nullable().optional(),
   email: z.string().nullable().optional(),
   endereco: z.string().nullable().optional(),
-  data_nascimento: z.string().nullable().optional()
+  data_nascimento: z.string().nullable().optional(),
+  limite_credito: numericNonNegative.optional()
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -445,6 +468,7 @@ module.exports = {
   FiadoPagamentoSchema,
   CaixaAberturaSchema,
   CaixaFechamentoSchema,
+  CaixaMovimentoSchema,
   ClienteCreateSchema,
   ClienteUpdateSchema,
   CategoriaCreateSchema,

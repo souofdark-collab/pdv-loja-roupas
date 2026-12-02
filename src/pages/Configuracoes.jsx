@@ -3,7 +3,6 @@ import { useModal } from '../components/Modal';
 import { getErrorMessage } from '../utils/errors';
 import Auditoria from './Auditoria';
 import Backup from './Backup';
-
 const ETIQUETA_DEFAULTS = {
   largura: 50,
   altura: 30,
@@ -13,7 +12,6 @@ const ETIQUETA_DEFAULTS = {
   colunas: 1,
   gapColuna: 0,
 };
-
 const TEMAS = [
   {
     id: 'dark',
@@ -152,101 +150,99 @@ const TEMAS = [
     },
   },
 ];
-
-const toNumberOr = (i, l) => {
-  const f = Number(i);
-  return Number.isFinite(f) ? f : l;
+const toNumberOr = (valor, padrao) => {
+  const numero = Number(valor);
+  return Number.isFinite(numero) ? numero : padrao;
 };
-
 export default function Configuracoes({ user }) {
-  const [l, f] = useState('empresa');
-  const [h, y] = useState('cartao');
-  const [p, j] = useState(null);
-  const [g, m] = useState('');
-  const [a, s] = useState([]);
-  const [d, u] = useState(false);
-  const [v, w] = useState({
+  const [tab, setTab] = useState('empresa');
+  const [abaTaxas, setAbaTaxas] = useState('cartao');
+  const [configs, setConfigs] = useState(null);
+  const [logoPreview, setLogoPreview] = useState('');
+  const [pagamentos, setPagamentos] = useState([]);
+  const [showNewPag, setShowNewPag] = useState(false);
+  const [newPag, setNewPag] = useState({
     nome: '',
     ativa: 1,
   });
-  const [_, P] = useState(null);
-  const [k, A] = useState([]);
-  const [$, ee] = useState(false);
-  const [J, z] = useState(null);
-  const [T, q] = useState('dark');
+  const [editingPag, setEditingPag] = useState(null);
+  const [impressoras, setImpressoras] = useState([]);
+  const [loadingImpressoras, setLoadingImpressoras] = useState(false);
+  const [produtosSemNcm, setProdutosSemNcm] = useState(null);
+  const [temaSelecionado, setTemaSelecionado] = useState('dark');
   const { showAlert, askConfirm, withLoading, modalEl } = useModal();
   useEffect(() => {
-    te();
+    loadData();
   }, []);
   useEffect(() => {
-    const N = p && p.tema;
-    q(TEMAS.some((W) => W.id === N) ? N : 'dark');
-  }, [p && p.tema]);
+    const temaConfig = configs && configs.tema;
+    setTemaSelecionado(TEMAS.some((tema) => tema.id === temaConfig) ? temaConfig : 'dark');
+  }, [configs && configs.tema]);
   useEffect(() => {
-    if (!(l !== 'fiscal' || J !== null)) {
-      window.api.get('/api/produtos').then((N) => {
-        z(N.filter((W) => !W.ncm));
+    if (!(tab !== 'fiscal' || produtosSemNcm !== null)) {
+      window.api.get('/api/produtos').then((produtos) => {
+        setProdutosSemNcm(produtos.filter((produto) => !produto.ncm));
       });
     }
-  }, [l, J]);
-  const te = () => {
-    window.api.get('/api/configuracoes').then((N) => {
-      j(N);
-      if (N.empresa_logo) {
-        m(N.empresa_logo);
+  }, [tab, produtosSemNcm]);
+  const loadData = () => {
+    window.api.get('/api/configuracoes').then((dados) => {
+      setConfigs(dados);
+      if (dados.empresa_logo) {
+        setLogoPreview(dados.empresa_logo);
       }
     });
-    window.api.get('/api/formas-pagamento').then(s);
+    window.api.get('/api/formas-pagamento').then(setPagamentos);
   };
-  const oe = (N) => {
-    let W = N.replace(/\D/g, '').slice(0, 14);
-    if (W.length > 12) {
-      W = W.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{1,2})/, '$1.$2.$3/$4-$5');
+  const formatCNPJ = (valorCnpj) => {
+    let cnpjFormatado = valorCnpj.replace(/\D/g, '').slice(0, 14);
+    if (cnpjFormatado.length > 12) {
+      cnpjFormatado = cnpjFormatado.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{1,2})/, '$1.$2.$3/$4-$5');
     } else {
-      if (W.length > 8) {
-        W = W.replace(/(\d{2})(\d{3})(\d{3})(\d{1,4})/, '$1.$2.$3/$4');
+      if (cnpjFormatado.length > 8) {
+        cnpjFormatado = cnpjFormatado.replace(/(\d{2})(\d{3})(\d{3})(\d{1,4})/, '$1.$2.$3/$4');
       } else {
-        if (W.length > 5) {
-          W = W.replace(/(\d{2})(\d{3})(\d{1,3})/, '$1.$2.$3');
+        if (cnpjFormatado.length > 5) {
+          cnpjFormatado = cnpjFormatado.replace(/(\d{2})(\d{3})(\d{1,3})/, '$1.$2.$3');
         } else {
-          if (W.length > 2) {
-            W = W.replace(/(\d{2})(\d{1,3})/, '$1.$2');
+          if (cnpjFormatado.length > 2) {
+            cnpjFormatado = cnpjFormatado.replace(/(\d{2})(\d{1,3})/, '$1.$2');
           }
         }
       }
     }
-    return W;
+    return cnpjFormatado;
   };
-  const X = (N) => {
-    if (((N = N.replace(/\D/g, '')), N.length !== 14 || /^(\d)\1+$/.test(N))) return false;
-    let W = N.length - 2;
-    let be = N.substring(0, W);
-    let ge = N.substring(W);
-    let ke = 0;
-    let Te = W - 7;
-    for (let se = W; se >= 1; se--) {
-      ke += be.charAt(W - se) * Te--;
-      if (Te < 2) {
-        Te = 9;
+  const validateCNPJ = (cnpj) => {
+    if (((cnpj = cnpj.replace(/\D/g, '')), cnpj.length !== 14 || /^(\d)\1+$/.test(cnpj))) return false;
+    let tamanho = cnpj.length - 2;
+    let baseCnpj = cnpj.substring(0, tamanho);
+    let digitosVerificadores = cnpj.substring(tamanho);
+    let soma = 0;
+    let peso = tamanho - 7;
+    for (let posicao = tamanho; posicao >= 1; posicao--) {
+      soma += baseCnpj.charAt(tamanho - posicao) * peso--;
+      if (peso < 2) {
+        peso = 9;
       }
     }
-    let Z = ke % 11 < 2 ? 0 : 11 - (ke % 11);
-    if (Z != ge.charAt(0)) return false;
-    W = W + 1;
-    be = N.substring(0, W);
-    ke = 0;
-    Te = W - 7;
-    for (let se = W; se >= 1; se--) {
-      ke += be.charAt(W - se) * Te--;
-      if (Te < 2) {
-        Te = 9;
+    let digitoCalculado = soma % 11 < 2 ? 0 : 11 - (soma % 11);
+    if (digitoCalculado != digitosVerificadores.charAt(0)) return false;
+    tamanho = tamanho + 1;
+    baseCnpj = cnpj.substring(0, tamanho);
+    soma = 0;
+    peso = tamanho - 7;
+    for (let posicao = tamanho; posicao >= 1; posicao--) {
+      soma += baseCnpj.charAt(tamanho - posicao) * peso--;
+      if (peso < 2) {
+        peso = 9;
       }
     }
-    Z = ke % 11 < 2 ? 0 : 11 - (ke % 11);
-    return Z == ge.charAt(1);
+    digitoCalculado = soma % 11 < 2 ? 0 : 11 - (soma % 11);
+    return digitoCalculado == digitosVerificadores.charAt(1);
   };
-  const fe = async () => {
-    if (p.empresa_cnpj && !X(p.empresa_cnpj)) {
+  const handleSaveEmpresa = async () => {
+    if (configs.empresa_cnpj && !validateCNPJ(configs.empresa_cnpj)) {
       showAlert('CNPJ inválido! Verifique os dígitos.');
       return;
     }
@@ -256,18 +252,18 @@ export default function Configuracoes({ user }) {
         try {
           await withLoading('Salvando...', () =>
             window.api.put('/api/configuracoes', {
-              empresa_nome: p.empresa_nome,
-              empresa_cnpj: p.empresa_cnpj,
-              empresa_contato: p.empresa_contato,
-              empresa_email: p.empresa_email,
-              empresa_endereco: p.empresa_endereco,
-              empresa_logo: p.empresa_logo || '',
+              empresa_nome: configs.empresa_nome,
+              empresa_cnpj: configs.empresa_cnpj,
+              empresa_contato: configs.empresa_contato,
+              empresa_email: configs.empresa_email,
+              empresa_endereco: configs.empresa_endereco,
+              empresa_logo: configs.empresa_logo || '',
             }),
           );
           showAlert('Dados da empresa salvos!');
-        } catch (N) {
-          const W = getErrorMessage(N);
-          showAlert(W, {
+        } catch (err) {
+          const mensagem = getErrorMessage(err);
+          showAlert(mensagem, {
             title: 'Erro ao salvar',
             danger: true,
           });
@@ -279,50 +275,50 @@ export default function Configuracoes({ user }) {
       },
     );
   };
-  const ie = (N) => {
-    const W = N.target.files[0];
-    if (!W) return;
-    const be = new FileReader();
-    be.onload = (ge) => {
-      const ke = ge.target.result;
-      j({
-        ...p,
-        empresa_logo: ke,
+  const handleLogoUpload = (evt) => {
+    const arquivo = evt.target.files[0];
+    if (!arquivo) return;
+    const leitor = new FileReader();
+    leitor.onload = (evtLeitura) => {
+      const dataUrl = evtLeitura.target.result;
+      setConfigs({
+        ...configs,
+        empresa_logo: dataUrl,
       });
-      m(ke);
+      setLogoPreview(dataUrl);
     };
-    be.readAsDataURL(W);
+    leitor.readAsDataURL(arquivo);
   };
-  const K = (N) => {
-    j({
-      ...p,
-      ...N.cores,
-      tema: N.id,
+  const aplicarTema = (temaEscolhido) => {
+    setConfigs({
+      ...configs,
+      ...temaEscolhido.cores,
+      tema: temaEscolhido.id,
     });
-    ce(N.cores);
-    q(N.id);
+    applyTheme(temaEscolhido.cores);
+    setTemaSelecionado(temaEscolhido.id);
   };
-  const V = async () => {
-    const N = TEMAS.find((be) => be.id === T) || TEMAS[0];
-    const W = {
-      ...N.cores,
-      tema: N.id,
+  const handleSaveTema = async () => {
+    const temaAtual = TEMAS.find((temaItem) => temaItem.id === temaSelecionado) || TEMAS[0];
+    const payloadTema = {
+      ...temaAtual.cores,
+      tema: temaAtual.id,
     };
     askConfirm(
-      `Salvar tema "${N.nome}"?`,
+      `Salvar tema "${temaAtual.nome}"?`,
       async () => {
         try {
-          await withLoading('Salvando tema...', () => window.api.put('/api/configuracoes', W));
-          ce(N.cores);
+          await withLoading('Salvando tema...', () => window.api.put('/api/configuracoes', payloadTema));
+          applyTheme(temaAtual.cores);
           window.dispatchEvent(
             new CustomEvent('pdv:theme-updated', {
-              detail: W,
+              detail: payloadTema,
             }),
           );
           showAlert('Tema salvo!');
-        } catch (be) {
-          const ge = getErrorMessage(be);
-          showAlert(ge, {
+        } catch (err) {
+          const mensagem = getErrorMessage(err);
+          showAlert(mensagem, {
             title: 'Erro ao salvar',
             danger: true,
           });
@@ -334,106 +330,109 @@ export default function Configuracoes({ user }) {
       },
     );
   };
-  const ce = (N) => {
-    const W = document.documentElement.style;
-    if (N.cor_accent) {
-      W.setProperty('--accent', N.cor_accent);
+  const applyTheme = (cores) => {
+    const root = document.documentElement.style;
+    if (cores.cor_accent) {
+      root.setProperty('--accent', cores.cor_accent);
     }
-    if (N.cor_accent_hover) {
-      W.setProperty('--accent-hover', N.cor_accent_hover);
+    if (cores.cor_accent_hover) {
+      root.setProperty('--accent-hover', cores.cor_accent_hover);
     }
-    if (N.cor_bg) {
-      W.setProperty('--bg-primary', N.cor_bg);
+    if (cores.cor_bg) {
+      root.setProperty('--bg-primary', cores.cor_bg);
     }
-    if (N.cor_bg_secondary) {
-      W.setProperty('--bg-secondary', N.cor_bg_secondary);
+    if (cores.cor_bg_secondary) {
+      root.setProperty('--bg-secondary', cores.cor_bg_secondary);
     }
-    if (N.cor_card) {
-      W.setProperty('--bg-card', N.cor_card);
+    if (cores.cor_card) {
+      root.setProperty('--bg-card', cores.cor_card);
     }
-    if (N.cor_text) {
-      W.setProperty('--text-primary', N.cor_text);
-      W.setProperty('--text-secondary', N.cor_text + 'aa');
+    if (cores.cor_text) {
+      root.setProperty('--text-primary', cores.cor_text);
+      root.setProperty('--text-secondary', cores.cor_text + 'aa');
     }
-    if (N.cor_border) {
-      W.setProperty('--border', N.cor_border);
+    if (cores.cor_border) {
+      root.setProperty('--border', cores.cor_border);
     }
-    if (N.cor_btn) {
-      W.setProperty('--btn-bg', N.cor_btn);
+    if (cores.cor_btn) {
+      root.setProperty('--btn-bg', cores.cor_btn);
     }
-    if (N.cor_btn_border) {
-      W.setProperty('--btn-border', N.cor_btn_border);
+    if (cores.cor_btn_border) {
+      root.setProperty('--btn-border', cores.cor_btn_border);
     }
-    if (N.cor_btn_text) {
-      W.setProperty('--btn-text', N.cor_btn_text);
+    if (cores.cor_btn_text) {
+      root.setProperty('--btn-text', cores.cor_btn_text);
     }
-    if (N.cor_hover) {
-      W.setProperty('--hover-bg', N.cor_hover);
+    if (cores.cor_hover) {
+      root.setProperty('--hover-bg', cores.cor_hover);
     }
   };
-  const L = async (N) => {
+  const handleSavePagamento = async (forma) => {
     try {
-      if (N.id) {
-        await window.api.put(`/api/formas-pagamento/${N.id}`, N);
-        P(null);
+      if (forma.id) {
+        await window.api.put(`/api/formas-pagamento/${forma.id}`, forma);
+        setEditingPag(null);
       } else {
-        await window.api.post('/api/formas-pagamento', N);
-        w({
+        await window.api.post('/api/formas-pagamento', forma);
+        setNewPag({
           nome: '',
           ativa: 1,
         });
-        u(false);
+        setShowNewPag(false);
       }
-      te();
-    } catch (W) {
-      const be = getErrorMessage(W);
-      showAlert(be, {
+      loadData();
+    } catch (err) {
+      const mensagem = getErrorMessage(err);
+      showAlert(mensagem, {
         title: 'Erro ao salvar',
         danger: true,
       });
     }
   };
-  const ae = async (N) => {
+  const handleDeletePag = async (formaId) => {
     askConfirm('Excluir esta forma de pagamento?', async () => {
       try {
-        await window.api.delete(`/api/formas-pagamento/${N}`);
-        te();
-      } catch (W) {
-        const be = getErrorMessage(W);
-        showAlert(be, {
+        await window.api.delete(`/api/formas-pagamento/${formaId}`);
+        loadData();
+      } catch (err) {
+        const mensagem = getErrorMessage(err);
+        showAlert(mensagem, {
           title: 'Erro ao excluir',
           danger: true,
         });
       }
     });
   };
-  const de = () => {
+  const getEtiquetaConfig = () => {
     try {
-      const N = JSON.parse(p.etiqueta_config || '{}') || {};
+      const etiquetaSalva = JSON.parse(configs.etiqueta_config || '{}') || {};
       return {
-        largura: toNumberOr(N.largura, ETIQUETA_DEFAULTS.largura),
-        altura: toNumberOr(N.altura, ETIQUETA_DEFAULTS.altura),
-        margem: toNumberOr(N.margem, ETIQUETA_DEFAULTS.margem),
-        barcodeAltura: toNumberOr(N.barcodeAltura, ETIQUETA_DEFAULTS.barcodeAltura),
-        modelo: N.modelo || ETIQUETA_DEFAULTS.modelo,
-        colunas: Math.max(1, Math.min(6, Math.round(toNumberOr(N.colunas, ETIQUETA_DEFAULTS.colunas)))),
-        gapColuna: Math.max(0, toNumberOr(N.gapColuna, ETIQUETA_DEFAULTS.gapColuna)),
+        largura: toNumberOr(etiquetaSalva.largura, ETIQUETA_DEFAULTS.largura),
+        altura: toNumberOr(etiquetaSalva.altura, ETIQUETA_DEFAULTS.altura),
+        margem: toNumberOr(etiquetaSalva.margem, ETIQUETA_DEFAULTS.margem),
+        barcodeAltura: toNumberOr(etiquetaSalva.barcodeAltura, ETIQUETA_DEFAULTS.barcodeAltura),
+        modelo: etiquetaSalva.modelo || ETIQUETA_DEFAULTS.modelo,
+        colunas: Math.max(
+          1,
+          Math.min(6, Math.round(toNumberOr(etiquetaSalva.colunas, ETIQUETA_DEFAULTS.colunas))),
+        ),
+        gapColuna: Math.max(0, toNumberOr(etiquetaSalva.gapColuna, ETIQUETA_DEFAULTS.gapColuna)),
       };
     } catch {
       return ETIQUETA_DEFAULTS;
     }
   };
-  const Se = (N) => {
-    const W = {
-      ...de(),
-      ...N,
+  const setEtiquetaConfig = (alteracoes) => {
+    const novaEtiquetaConfig = {
+      ...getEtiquetaConfig(),
+      ...alteracoes,
     };
-    j({
-      ...p,
-      etiqueta_config: JSON.stringify(W),
+    setConfigs({
+      ...configs,
+      etiqueta_config: JSON.stringify(novaEtiquetaConfig),
     });
   };
-  return p ? (
+  return configs ? (
     <div>
       <h1
         style={{
@@ -488,28 +487,28 @@ export default function Configuracoes({ user }) {
             id: 'backup',
             label: 'Backup',
           },
-        ].map((N) => (
+        ].map((aba) => (
           <button
-            key={N.id}
-            onClick={() => f(N.id)}
+            key={aba.id}
+            onClick={() => setTab(aba.id)}
             style={{
               padding: '10px 20px',
-              background: l === N.id ? 'var(--accent)' : 'transparent',
-              color: l === N.id ? 'white' : 'var(--text-secondary)',
+              background: tab === aba.id ? 'var(--accent)' : 'transparent',
+              color: tab === aba.id ? 'white' : 'var(--text-secondary)',
               border: '1px solid var(--border)',
-              borderBottom: l === N.id ? '1px solid var(--accent)' : '1px solid var(--border)',
-              borderRadius: l === N.id ? '8px 8px 0 0' : 0,
+              borderBottom: tab === aba.id ? '1px solid var(--accent)' : '1px solid var(--border)',
+              borderRadius: tab === aba.id ? '8px 8px 0 0' : 0,
               cursor: 'pointer',
               fontSize: 14,
               marginBottom: -1,
               position: 'relative',
             }}
           >
-            {N.label}
+            {aba.label}
           </button>
         ))}
       </div>
-      {l === 'empresa' && (
+      {tab === 'empresa' && (
         <div className="card">
           <h3
             style={{
@@ -550,9 +549,9 @@ export default function Configuracoes({ user }) {
                 }}
                 onClick={() => document.getElementById('logo-input').click()}
               >
-                {g ? (
+                {logoPreview ? (
                   <img
-                    src={g}
+                    src={logoPreview}
                     alt="Logo"
                     style={{
                       maxWidth: '100%',
@@ -577,17 +576,17 @@ export default function Configuracoes({ user }) {
                 style={{
                   display: 'none',
                 }}
-                onChange={ie}
+                onChange={handleLogoUpload}
               />
-              {g && (
+              {logoPreview && (
                 <button
                   className="btn-secondary"
                   onClick={() => {
-                    j({
-                      ...p,
+                    setConfigs({
+                      ...configs,
                       empresa_logo: '',
                     });
-                    m('');
+                    setLogoPreview('');
                   }}
                   style={{
                     marginTop: 8,
@@ -609,11 +608,11 @@ export default function Configuracoes({ user }) {
             >
               <label>Nome da Empresa</label>
               <input
-                value={p.empresa_nome || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_nome: N.target.value,
+                value={configs.empresa_nome || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_nome: evt.target.value,
                   })
                 }
               />
@@ -621,11 +620,11 @@ export default function Configuracoes({ user }) {
             <div className="form-group">
               <label>CNPJ</label>
               <input
-                value={p.empresa_cnpj || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_cnpj: oe(N.target.value),
+                value={configs.empresa_cnpj || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_cnpj: formatCNPJ(evt.target.value),
                   })
                 }
               />
@@ -635,11 +634,11 @@ export default function Configuracoes({ user }) {
             <div className="form-group">
               <label>Contato</label>
               <input
-                value={p.empresa_contato || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_contato: N.target.value,
+                value={configs.empresa_contato || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_contato: evt.target.value,
                   })
                 }
               />
@@ -648,11 +647,11 @@ export default function Configuracoes({ user }) {
               <label>Email</label>
               <input
                 type="email"
-                value={p.empresa_email || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_email: N.target.value,
+                value={configs.empresa_email || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_email: evt.target.value,
                   })
                 }
               />
@@ -661,21 +660,21 @@ export default function Configuracoes({ user }) {
           <div className="form-group">
             <label>Endereço</label>
             <input
-              value={p.empresa_endereco || ''}
-              onChange={(N) =>
-                j({
-                  ...p,
-                  empresa_endereco: N.target.value,
+              value={configs.empresa_endereco || ''}
+              onChange={(evt) =>
+                setConfigs({
+                  ...configs,
+                  empresa_endereco: evt.target.value,
                 })
               }
             />
           </div>
-          <button className="btn-success" onClick={fe}>
+          <button className="btn-success" onClick={handleSaveEmpresa}>
             Salvar Dados da Empresa
           </button>
         </div>
       )}
-      {l === 'tema' && (
+      {tab === 'tema' && (
         <div className="card">
           <h3
             style={{
@@ -701,26 +700,28 @@ export default function Configuracoes({ user }) {
               gap: 12,
             }}
           >
-            {TEMAS.map((N) => {
-              const W = T === N.id;
-              const be = [
-                N.cores.cor_bg,
-                N.cores.cor_bg_secondary,
-                N.cores.cor_accent,
-                N.cores.cor_btn,
-                N.cores.cor_text,
+            {TEMAS.map((temaCard) => {
+              const ativo = temaSelecionado === temaCard.id;
+              const coresPreview = [
+                temaCard.cores.cor_bg,
+                temaCard.cores.cor_bg_secondary,
+                temaCard.cores.cor_accent,
+                temaCard.cores.cor_btn,
+                temaCard.cores.cor_text,
               ];
               return (
                 <div
-                  key={N.id}
-                  onClick={() => K(N)}
+                  key={temaCard.id}
+                  onClick={() => aplicarTema(temaCard)}
                   style={{
                     cursor: 'pointer',
                     borderRadius: 10,
                     padding: 14,
-                    background: N.cores.cor_card,
-                    border: W ? `2px solid ${N.cores.cor_accent}` : `1px solid ${N.cores.cor_border}`,
-                    boxShadow: W ? '0 2px 10px rgba(0,0,0,0.25)' : 'none',
+                    background: temaCard.cores.cor_card,
+                    border: ativo
+                      ? `2px solid ${temaCard.cores.cor_accent}`
+                      : `1px solid ${temaCard.cores.cor_border}`,
+                    boxShadow: ativo ? '0 2px 10px rgba(0,0,0,0.25)' : 'none',
                   }}
                 >
                   <div
@@ -733,18 +734,18 @@ export default function Configuracoes({ user }) {
                   >
                     <strong
                       style={{
-                        color: N.cores.cor_text,
+                        color: temaCard.cores.cor_text,
                         fontSize: 14,
                       }}
                     >
-                      {N.nome}
+                      {temaCard.nome}
                     </strong>
-                    {W && (
+                    {ativo && (
                       <span
                         style={{
                           fontSize: 10,
-                          color: N.cores.cor_btn_text,
-                          background: N.cores.cor_accent,
+                          color: temaCard.cores.cor_btn_text,
+                          background: temaCard.cores.cor_accent,
                           padding: '2px 8px',
                           borderRadius: 10,
                         }}
@@ -760,14 +761,14 @@ export default function Configuracoes({ user }) {
                       marginBottom: 10,
                     }}
                   >
-                    {be.map((ge, ke) => (
+                    {coresPreview.map((cor, idx) => (
                       <span
-                        key={ke}
+                        key={idx}
                         style={{
                           width: 24,
                           height: 24,
                           borderRadius: '50%',
-                          background: ge,
+                          background: cor,
                           border: '1px solid rgba(128,128,128,0.35)',
                         }}
                       />
@@ -779,12 +780,12 @@ export default function Configuracoes({ user }) {
                       fontSize: 12,
                       padding: '4px 12px',
                       borderRadius: 6,
-                      background: N.cores.cor_btn,
-                      color: N.cores.cor_btn_text,
+                      background: temaCard.cores.cor_btn,
+                      color: temaCard.cores.cor_btn_text,
                       border:
-                        N.cores.cor_btn_border === 'transparent'
+                        temaCard.cores.cor_btn_border === 'transparent'
                           ? '1px solid transparent'
-                          : `1px solid ${N.cores.cor_btn_border}`,
+                          : `1px solid ${temaCard.cores.cor_btn_border}`,
                     }}
                   >
                     Botão
@@ -798,13 +799,13 @@ export default function Configuracoes({ user }) {
               marginTop: 20,
             }}
           >
-            <button className="btn-success" onClick={V}>
+            <button className="btn-success" onClick={handleSaveTema}>
               Salvar Tema
             </button>
           </div>
         </div>
       )}
-      {l === 'impressora' && (
+      {tab === 'impressora' && (
         <div className="card">
           <h3
             style={{
@@ -833,32 +834,32 @@ export default function Configuracoes({ user }) {
           >
             <button
               className="btn-secondary"
-              disabled={$}
+              disabled={loadingImpressoras}
               onClick={async () => {
-                ee(true);
+                setLoadingImpressoras(true);
                 try {
-                  const N = await window.electron.getPrinters();
-                  A(N || []);
+                  const listaImpressoras = await window.electron.getPrinters();
+                  setImpressoras(listaImpressoras || []);
                 } catch {
-                  A([]);
+                  setImpressoras([]);
                 }
-                ee(false);
+                setLoadingImpressoras(false);
               }}
             >
-              {$ ? 'Buscando...' : 'Buscar Impressoras'}
+              {loadingImpressoras ? 'Buscando...' : 'Buscar Impressoras'}
             </button>
-            {k.length > 0 && (
+            {impressoras.length > 0 && (
               <span
                 style={{
                   fontSize: 12,
                   color: 'var(--text-secondary)',
                 }}
               >
-                {k.length} impressora(s) encontrada(s)
+                {impressoras.length} impressora(s) encontrada(s)
               </span>
             )}
           </div>
-          {k.length > 0 && (
+          {impressoras.length > 0 && (
             <div
               style={{
                 marginBottom: 20,
@@ -888,7 +889,7 @@ export default function Configuracoes({ user }) {
                     alignItems: 'center',
                     gap: 10,
                     padding: '10px 12px',
-                    background: p.impressora_padrao ? 'var(--bg-primary)' : 'var(--accent)22',
+                    background: configs.impressora_padrao ? 'var(--bg-primary)' : 'var(--accent)22',
                     borderRadius: 6,
                     cursor: 'pointer',
                     border: '1px solid var(--border)',
@@ -898,10 +899,10 @@ export default function Configuracoes({ user }) {
                     type="radio"
                     name="impressora"
                     value=""
-                    checked={!p.impressora_padrao}
+                    checked={!configs.impressora_padrao}
                     onChange={() =>
-                      j({
-                        ...p,
+                      setConfigs({
+                        ...configs,
                         impressora_padrao: '',
                       })
                     }
@@ -925,29 +926,32 @@ export default function Configuracoes({ user }) {
                     </div>
                   </div>
                 </label>
-                {k.map((N) => (
+                {impressoras.map((impressora) => (
                   <label
-                    key={N.name}
+                    key={impressora.name}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 10,
                       padding: '10px 12px',
-                      background: p.impressora_padrao === N.name ? 'var(--accent)22' : 'var(--bg-primary)',
+                      background:
+                        configs.impressora_padrao === impressora.name
+                          ? 'var(--accent)22'
+                          : 'var(--bg-primary)',
                       borderRadius: 6,
                       cursor: 'pointer',
-                      border: `1px solid ${p.impressora_padrao === N.name ? 'var(--accent)' : 'var(--border)'}`,
+                      border: `1px solid ${configs.impressora_padrao === impressora.name ? 'var(--accent)' : 'var(--border)'}`,
                     }}
                   >
                     <input
                       type="radio"
                       name="impressora"
-                      value={N.name}
-                      checked={p.impressora_padrao === N.name}
+                      value={impressora.name}
+                      checked={configs.impressora_padrao === impressora.name}
                       onChange={() =>
-                        j({
-                          ...p,
-                          impressora_padrao: N.name,
+                        setConfigs({
+                          ...configs,
+                          impressora_padrao: impressora.name,
                         })
                       }
                     />
@@ -958,7 +962,7 @@ export default function Configuracoes({ user }) {
                           fontSize: 13,
                         }}
                       >
-                        {N.displayName || N.name}
+                        {impressora.displayName || impressora.name}
                       </div>
                       <div
                         style={{
@@ -966,8 +970,8 @@ export default function Configuracoes({ user }) {
                           color: 'var(--text-secondary)',
                         }}
                       >
-                        {N.isDefault ? 'Padrão do Windows · ' : ''}
-                        {N.status === 0 ? 'Pronta' : 'Status desconhecido'}
+                        {impressora.isDefault ? 'Padrão do Windows · ' : ''}
+                        {impressora.status === 0 ? 'Pronta' : 'Status desconhecido'}
                       </div>
                     </div>
                   </label>
@@ -975,7 +979,7 @@ export default function Configuracoes({ user }) {
               </div>
             </div>
           )}
-          {p.impressora_padrao && (
+          {configs.impressora_padrao && (
             <div
               style={{
                 padding: '10px 14px',
@@ -986,10 +990,10 @@ export default function Configuracoes({ user }) {
                 fontSize: 13,
               }}
             >
-              Impressora de recibos: <strong>{p.impressora_padrao}</strong>
+              Impressora de recibos: <strong>{configs.impressora_padrao}</strong>
             </div>
           )}
-          {k.length > 0 && (
+          {impressoras.length > 0 && (
             <div
               style={{
                 marginTop: 24,
@@ -1031,7 +1035,7 @@ export default function Configuracoes({ user }) {
                     alignItems: 'center',
                     gap: 10,
                     padding: '10px 12px',
-                    background: p.impressora_etiquetas ? 'var(--bg-primary)' : 'var(--accent)22',
+                    background: configs.impressora_etiquetas ? 'var(--bg-primary)' : 'var(--accent)22',
                     borderRadius: 6,
                     cursor: 'pointer',
                     border: '1px solid var(--border)',
@@ -1041,10 +1045,10 @@ export default function Configuracoes({ user }) {
                     type="radio"
                     name="impressora_etiquetas"
                     value=""
-                    checked={!p.impressora_etiquetas}
+                    checked={!configs.impressora_etiquetas}
                     onChange={() =>
-                      j({
-                        ...p,
+                      setConfigs({
+                        ...configs,
                         impressora_etiquetas: '',
                       })
                     }
@@ -1068,29 +1072,32 @@ export default function Configuracoes({ user }) {
                     </div>
                   </div>
                 </label>
-                {k.map((N) => (
+                {impressoras.map((impressoraEtiqueta) => (
                   <label
-                    key={`et-${N.name}`}
+                    key={`et-${impressoraEtiqueta.name}`}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       gap: 10,
                       padding: '10px 12px',
-                      background: p.impressora_etiquetas === N.name ? 'var(--accent)22' : 'var(--bg-primary)',
+                      background:
+                        configs.impressora_etiquetas === impressoraEtiqueta.name
+                          ? 'var(--accent)22'
+                          : 'var(--bg-primary)',
                       borderRadius: 6,
                       cursor: 'pointer',
-                      border: `1px solid ${p.impressora_etiquetas === N.name ? 'var(--accent)' : 'var(--border)'}`,
+                      border: `1px solid ${configs.impressora_etiquetas === impressoraEtiqueta.name ? 'var(--accent)' : 'var(--border)'}`,
                     }}
                   >
                     <input
                       type="radio"
                       name="impressora_etiquetas"
-                      value={N.name}
-                      checked={p.impressora_etiquetas === N.name}
+                      value={impressoraEtiqueta.name}
+                      checked={configs.impressora_etiquetas === impressoraEtiqueta.name}
                       onChange={() =>
-                        j({
-                          ...p,
-                          impressora_etiquetas: N.name,
+                        setConfigs({
+                          ...configs,
+                          impressora_etiquetas: impressoraEtiqueta.name,
                         })
                       }
                     />
@@ -1101,7 +1108,7 @@ export default function Configuracoes({ user }) {
                           fontSize: 13,
                         }}
                       >
-                        {N.displayName || N.name}
+                        {impressoraEtiqueta.displayName || impressoraEtiqueta.name}
                       </div>
                       <div
                         style={{
@@ -1109,8 +1116,8 @@ export default function Configuracoes({ user }) {
                           color: 'var(--text-secondary)',
                         }}
                       >
-                        {N.isDefault ? 'Padrão do Windows · ' : ''}
-                        {N.status === 0 ? 'Pronta' : 'Status desconhecido'}
+                        {impressoraEtiqueta.isDefault ? 'Padrão do Windows · ' : ''}
+                        {impressoraEtiqueta.status === 0 ? 'Pronta' : 'Status desconhecido'}
                       </div>
                     </div>
                   </label>
@@ -1118,7 +1125,7 @@ export default function Configuracoes({ user }) {
               </div>
             </div>
           )}
-          {p.impressora_etiquetas && (
+          {configs.impressora_etiquetas && (
             <div
               style={{
                 padding: '10px 14px',
@@ -1129,7 +1136,7 @@ export default function Configuracoes({ user }) {
                 fontSize: 13,
               }}
             >
-              Impressora de etiquetas: <strong>{p.impressora_etiquetas}</strong>
+              Impressora de etiquetas: <strong>{configs.impressora_etiquetas}</strong>
             </div>
           )}
           <div
@@ -1144,13 +1151,13 @@ export default function Configuracoes({ user }) {
               onClick={async () => {
                 try {
                   await window.api.put('/api/configuracoes', {
-                    impressora_padrao: p.impressora_padrao || '',
-                    impressora_etiquetas: p.impressora_etiquetas || '',
+                    impressora_padrao: configs.impressora_padrao || '',
+                    impressora_etiquetas: configs.impressora_etiquetas || '',
                   });
                   showAlert('Impressoras salvas!');
-                } catch (N) {
-                  const W = getErrorMessage(N);
-                  showAlert(W, {
+                } catch (err) {
+                  const mensagem = getErrorMessage(err);
+                  showAlert(mensagem, {
                     title: 'Erro ao salvar',
                     danger: true,
                   });
@@ -1159,52 +1166,56 @@ export default function Configuracoes({ user }) {
             >
               Salvar
             </button>
-            {p.impressora_padrao && (
+            {configs.impressora_padrao && (
               <button
                 className="btn-secondary"
                 onClick={async () => {
-                  const N = `<html><body style="font-family:monospace;text-align:center;padding:20px"><h2>Teste de Impressão</h2><p>PDV Loja de Roupas</p><p>${new Date().toLocaleString('pt-BR')}</p></body></html>`;
-                  const W = await window.electron.printReceipt(N, p.impressora_padrao);
-                  if (W.success) {
+                  const htmlTeste = `<html><body style="font-family:monospace;text-align:center;padding:20px"><h2>Teste de Impressão</h2><p>PDV Loja de Roupas</p><p>${new Date().toLocaleString('pt-BR')}</p></body></html>`;
+                  const resultado = await window.electron.printReceipt(htmlTeste, configs.impressora_padrao);
+                  if (resultado.success) {
                     showAlert('Página de teste enviada para a impressora!');
                   } else {
-                    showAlert('Falha ao imprimir: ' + (W.reason || 'erro desconhecido'));
+                    showAlert('Falha ao imprimir: ' + (resultado.reason || 'erro desconhecido'));
                   }
                 }}
               >
                 Testar Recibo
               </button>
             )}
-            {p.impressora_etiquetas && (
+            {configs.impressora_etiquetas && (
               <button
                 className="btn-secondary"
                 onClick={async () => {
-                  const N = de();
-                  const W = toNumberOr(N.largura, ETIQUETA_DEFAULTS.largura);
-                  const be = toNumberOr(N.altura, ETIQUETA_DEFAULTS.altura);
-                  const ge = `<!DOCTYPE html><html><head><style>
-                  @page { size: ${W}mm ${be}mm; margin: 0; }
+                  const etiquetaConfig = getEtiquetaConfig();
+                  const largura = toNumberOr(etiquetaConfig.largura, ETIQUETA_DEFAULTS.largura);
+                  const altura = toNumberOr(etiquetaConfig.altura, ETIQUETA_DEFAULTS.altura);
+                  const htmlEtiqueta = `<!DOCTYPE html><html><head><style>
+                  @page { size: ${largura}mm ${altura}mm; margin: 0; }
                   * { box-sizing: border-box; }
                   body { margin: 0; font-family: Arial, sans-serif; color: #000; }
-                  .etiq { width: ${W}mm; height: ${be}mm; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1mm; }
+                  .etiq { width: ${largura}mm; height: ${altura}mm; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 1mm; }
                   .titulo { font-size: 9pt; font-weight: bold; }
                   .data { font-size: 7pt; }
                 </style></head><body>
                   <div class="etiq">
                     <div class="titulo">TESTE</div>
-                    <div class="data">${W}×${be}mm</div>
+                    <div class="data">${largura}×${altura}mm</div>
                     <div class="data">${new Date().toLocaleString('pt-BR')}</div>
                   </div>
                 </body></html>`;
-                  const ke = {
-                    width: Math.round(W * 1e3),
-                    height: Math.round(be * 1e3),
+                  const tamanhoPapel = {
+                    width: Math.round(largura * 1e3),
+                    height: Math.round(altura * 1e3),
                   };
-                  const Te = await window.electron.printEtiquetas(ge, p.impressora_etiquetas, ke);
-                  if (Te.success) {
+                  const resultadoEtiqueta = await window.electron.printEtiquetas(
+                    htmlEtiqueta,
+                    configs.impressora_etiquetas,
+                    tamanhoPapel,
+                  );
+                  if (resultadoEtiqueta.success) {
                     showAlert('Etiqueta de teste enviada!');
                   } else {
-                    showAlert('Falha ao imprimir: ' + (Te.reason || 'erro desconhecido'));
+                    showAlert('Falha ao imprimir: ' + (resultadoEtiqueta.reason || 'erro desconhecido'));
                   }
                 }}
               >
@@ -1214,7 +1225,7 @@ export default function Configuracoes({ user }) {
           </div>
         </div>
       )}
-      {l === 'pagamentos' && (
+      {tab === 'pagamentos' && (
         <div className="card">
           <div
             style={{
@@ -1227,16 +1238,16 @@ export default function Configuracoes({ user }) {
             <h3>Formas de Pagamento</h3>
             <button
               className="btn-primary"
-              onClick={() => u(!d)}
+              onClick={() => setShowNewPag(!showNewPag)}
               style={{
                 fontSize: 12,
                 padding: '4px 10px',
               }}
             >
-              {d ? 'Cancelar' : '+ Nova Forma'}
+              {showNewPag ? 'Cancelar' : '+ Nova Forma'}
             </button>
           </div>
-          {d && (
+          {showNewPag && (
             <div
               style={{
                 display: 'flex',
@@ -1259,11 +1270,11 @@ export default function Configuracoes({ user }) {
                 <input
                   type="text"
                   autoComplete="off"
-                  value={v.nome}
-                  onChange={(N) =>
-                    w({
-                      ...v,
-                      nome: N.target.value,
+                  value={newPag.nome}
+                  onChange={(evt) =>
+                    setNewPag({
+                      ...newPag,
+                      nome: evt.target.value,
                     })
                   }
                   placeholder="Ex: Boleto"
@@ -1277,11 +1288,11 @@ export default function Configuracoes({ user }) {
               >
                 <label>Status</label>
                 <select
-                  value={v.ativa}
-                  onChange={(N) =>
-                    w({
-                      ...v,
-                      ativa: Number(N.target.value),
+                  value={newPag.ativa}
+                  onChange={(evt) =>
+                    setNewPag({
+                      ...newPag,
+                      ativa: Number(evt.target.value),
                     })
                   }
                 >
@@ -1292,8 +1303,8 @@ export default function Configuracoes({ user }) {
               <button
                 className="btn-success"
                 onClick={() => {
-                  if (v.nome) {
-                    L(v);
+                  if (newPag.nome) {
+                    handleSavePagamento(newPag);
                   }
                 }}
                 style={{
@@ -1314,18 +1325,18 @@ export default function Configuracoes({ user }) {
               </tr>
             </thead>
             <tbody>
-              {a.map((N) => (
-                <tr key={N.id}>
+              {pagamentos.map((formaItem) => (
+                <tr key={formaItem.id}>
                   <td>
-                    {_ === N.id ? (
+                    {editingPag === formaItem.id ? (
                       <input
                         type="text"
                         autoComplete="off"
-                        value={v.nome}
-                        onChange={(W) =>
-                          w({
-                            ...v,
-                            nome: W.target.value,
+                        value={newPag.nome}
+                        onChange={(evt) =>
+                          setNewPag({
+                            ...newPag,
+                            nome: evt.target.value,
                           })
                         }
                         style={{
@@ -1333,18 +1344,18 @@ export default function Configuracoes({ user }) {
                         }}
                       />
                     ) : (
-                      N.nome
+                      formaItem.nome
                     )}
                   </td>
                   <td>
-                    {N.ativa ? (
+                    {formaItem.ativa ? (
                       <span className="badge badge-success">Ativa</span>
                     ) : (
                       <span className="badge badge-danger">Inativa</span>
                     )}
                   </td>
                   <td>
-                    {_ === N.id ? (
+                    {editingPag === formaItem.id ? (
                       <>
                         <button
                           className="btn-success"
@@ -1354,10 +1365,10 @@ export default function Configuracoes({ user }) {
                             marginRight: 4,
                           }}
                           onClick={() =>
-                            L({
-                              id: N.id,
-                              nome: v.nome,
-                              ativa: v.ativa,
+                            handleSavePagamento({
+                              id: formaItem.id,
+                              nome: newPag.nome,
+                              ativa: newPag.ativa,
                             })
                           }
                         >
@@ -1371,8 +1382,8 @@ export default function Configuracoes({ user }) {
                             marginRight: 4,
                           }}
                           onClick={() => {
-                            P(null);
-                            w({
+                            setEditingPag(null);
+                            setNewPag({
                               nome: '',
                               ativa: 1,
                             });
@@ -1391,10 +1402,10 @@ export default function Configuracoes({ user }) {
                             marginRight: 4,
                           }}
                           onClick={() => {
-                            P(N.id);
-                            w({
-                              nome: N.nome,
-                              ativa: N.ativa,
+                            setEditingPag(formaItem.id);
+                            setNewPag({
+                              nome: formaItem.nome,
+                              ativa: formaItem.ativa,
                             });
                           }}
                         >
@@ -1408,14 +1419,14 @@ export default function Configuracoes({ user }) {
                             marginRight: 4,
                           }}
                           onClick={() =>
-                            L({
-                              id: N.id,
-                              nome: N.nome,
-                              ativa: N.ativa ? 0 : 1,
+                            handleSavePagamento({
+                              id: formaItem.id,
+                              nome: formaItem.nome,
+                              ativa: formaItem.ativa ? 0 : 1,
                             })
                           }
                         >
-                          {N.ativa ? 'Desativar' : 'Ativar'}
+                          {formaItem.ativa ? 'Desativar' : 'Ativar'}
                         </button>
                         <button
                           className="btn-danger"
@@ -1423,7 +1434,7 @@ export default function Configuracoes({ user }) {
                             padding: '4px 10px',
                             fontSize: 12,
                           }}
-                          onClick={() => ae(N.id)}
+                          onClick={() => handleDeletePag(formaItem.id)}
                         >
                           Excluir
                         </button>
@@ -1434,7 +1445,7 @@ export default function Configuracoes({ user }) {
               ))}
             </tbody>
           </table>
-          {a.length === 0 && (
+          {pagamentos.length === 0 && (
             <p
               style={{
                 textAlign: 'center',
@@ -1447,10 +1458,10 @@ export default function Configuracoes({ user }) {
           )}
         </div>
       )}
-      {l === 'taxas_cartao' &&
-        p &&
+      {tab === 'taxas_cartao' &&
+        configs &&
         (() => {
-          const W = {
+          const abaInfo = {
             cartao: {
               configKey: 'taxas_cartao',
               cacheKey: '_taxas_cartao_cache',
@@ -1469,37 +1480,37 @@ export default function Configuracoes({ user }) {
               titulo: 'Crédito/ELO',
               descricao: 'Aplica-se à forma de pagamento "Crédito/ELO".',
             },
-          }[h];
-          const be = (se) => {
+          }[abaTaxas];
+          const lerTaxasConfig = (chaveConfig) => {
             try {
-              return JSON.parse(p[se] || '{}') || {};
+              return JSON.parse(configs[chaveConfig] || '{}') || {};
             } catch {
               return {};
             }
           };
-          const ge = p[W.cacheKey] || be(W.configKey);
-          const ke = (se, Oe) => {
-            const Ae = {
-              ...ge,
-              [se]: Oe === '' ? '' : Number(Oe),
+          const taxas = configs[abaInfo.cacheKey] || lerTaxasConfig(abaInfo.configKey);
+          const atualizarTaxa = (campo, valorCampo) => {
+            const novasTaxas = {
+              ...taxas,
+              [campo]: valorCampo === '' ? '' : Number(valorCampo),
             };
-            j({
-              ...p,
-              [W.cacheKey]: Ae,
+            setConfigs({
+              ...configs,
+              [abaInfo.cacheKey]: novasTaxas,
             });
           };
-          const Te = Array.from(
+          const parcelas = Array.from(
             {
               length: 18,
             },
-            (se, Oe) => Oe + 1,
+            (valorIgnorado, idx) => idx + 1,
           );
-          const Z = (se) => ({
+          const estiloAba = (abaId) => ({
             padding: '8px 18px',
-            background: h === se ? 'var(--accent)' : 'transparent',
-            color: h === se ? 'white' : 'var(--text-secondary)',
+            background: abaTaxas === abaId ? 'var(--accent)' : 'transparent',
+            color: abaTaxas === abaId ? 'white' : 'var(--text-secondary)',
             border: '1px solid var(--border)',
-            borderRadius: h === se ? '6px 6px 0 0' : 0,
+            borderRadius: abaTaxas === abaId ? '6px 6px 0 0' : 0,
             cursor: 'pointer',
             fontSize: 13,
             marginBottom: -1,
@@ -1514,13 +1525,13 @@ export default function Configuracoes({ user }) {
                   borderBottom: '1px solid var(--border)',
                 }}
               >
-                <button style={Z('cartao')} onClick={() => y('cartao')}>
+                <button style={estiloAba('cartao')} onClick={() => setAbaTaxas('cartao')}>
                   Taxas Cartão
                 </button>
-                <button style={Z('link')} onClick={() => y('link')}>
+                <button style={estiloAba('link')} onClick={() => setAbaTaxas('link')}>
                   Taxas LINK
                 </button>
-                <button style={Z('elo')} onClick={() => y('elo')}>
+                <button style={estiloAba('elo')} onClick={() => setAbaTaxas('elo')}>
                   Taxas ELO
                 </button>
               </div>
@@ -1530,7 +1541,7 @@ export default function Configuracoes({ user }) {
                     marginBottom: 8,
                   }}
                 >
-                  {W.titulo} — juros da operadora
+                  {abaInfo.titulo} — juros da operadora
                 </h3>
                 <p
                   style={{
@@ -1539,15 +1550,15 @@ export default function Configuracoes({ user }) {
                     marginBottom: 20,
                   }}
                 >
-                  {W.descricao} Percentual descontado pela operadora em cada venda. Usado para calcular o
-                  lucro real (valor líquido) — não é mostrado no recibo.
+                  {abaInfo.descricao} Percentual descontado pela operadora em cada venda. Usado para calcular
+                  o lucro real (valor líquido) — não é mostrado no recibo.
                 </p>
                 <div
                   style={{
                     maxWidth: 500,
                   }}
                 >
-                  {h === 'cartao' && (
+                  {abaTaxas === 'cartao' && (
                     <div className="form-group">
                       <label>Débito — Taxa (%)</label>
                       <input
@@ -1555,8 +1566,8 @@ export default function Configuracoes({ user }) {
                         min="0"
                         max="100"
                         step="0.01"
-                        value={ge.debito ?? ''}
-                        onChange={(se) => ke('debito', se.target.value)}
+                        value={taxas.debito ?? ''}
+                        onChange={(evt) => atualizarTaxa('debito', evt.target.value)}
                         placeholder="Ex: 1.5"
                       />
                     </div>
@@ -1575,9 +1586,9 @@ export default function Configuracoes({ user }) {
                       gap: 10,
                     }}
                   >
-                    {Te.map((se) => (
+                    {parcelas.map((parcela) => (
                       <div
-                        key={se}
+                        key={parcela}
                         className="form-group"
                         style={{
                           margin: 0,
@@ -1588,15 +1599,15 @@ export default function Configuracoes({ user }) {
                             fontSize: 12,
                           }}
                         >
-                          {se}x (%)
+                          {parcela}x (%)
                         </label>
                         <input
                           type="number"
                           min="0"
                           max="100"
                           step="0.01"
-                          value={ge[`credito_${se}`] ?? ''}
-                          onChange={(Oe) => ke(`credito_${se}`, Oe.target.value)}
+                          value={taxas[`credito_${parcela}`] ?? ''}
+                          onChange={(evt) => atualizarTaxa(`credito_${parcela}`, evt.target.value)}
                           placeholder="0"
                         />
                       </div>
@@ -1614,24 +1625,24 @@ export default function Configuracoes({ user }) {
                   <button
                     className="btn-success"
                     onClick={() => {
-                      const se = {};
-                      for (const [Oe, Ae] of Object.entries(ge)) {
-                        const $e = Number(Ae);
-                        if (Ae !== '' && !isNaN($e)) {
-                          se[Oe] = $e;
+                      const taxasNumericas = {};
+                      for (const [chave, valorBruto] of Object.entries(taxas)) {
+                        const valorNumerico = Number(valorBruto);
+                        if (valorBruto !== '' && !isNaN(valorNumerico)) {
+                          taxasNumericas[chave] = valorNumerico;
                         }
                       }
                       askConfirm(
-                        `Salvar percentuais de ${W.titulo}?`,
+                        `Salvar percentuais de ${abaInfo.titulo}?`,
                         async () => {
                           try {
                             await window.api.put('/api/configuracoes', {
-                              [W.configKey]: JSON.stringify(se),
+                              [abaInfo.configKey]: JSON.stringify(taxasNumericas),
                             });
                             showAlert('Taxas salvas!');
-                          } catch (Oe) {
-                            const Ae = getErrorMessage(Oe);
-                            showAlert(Ae, {
+                          } catch (err) {
+                            const mensagem = getErrorMessage(err);
+                            showAlert(mensagem, {
                               title: 'Erro ao salvar',
                               danger: true,
                             });
@@ -1653,7 +1664,7 @@ export default function Configuracoes({ user }) {
                         'Aplicar as taxas atuais (Cartão + LINK + ELO) em todas as vendas já registradas? Esta ação é única — novas alterações de taxa depois disso só afetarão vendas futuras.',
                         async () => {
                           try {
-                            const se = await withLoading('Recalculando taxas nas vendas...', () =>
+                            const resumo = await withLoading('Recalculando taxas nas vendas...', () =>
                               window.api.post('/api/configuracoes/recalc-taxas-vendas', {
                                 usuario_id: user?.id,
                                 usuario_nome: user?.nome,
@@ -1661,11 +1672,11 @@ export default function Configuracoes({ user }) {
                             );
                             showAlert(`Recálculo concluído.
 
-Vendas alteradas: ${se.alteradas}
-Vendas inalteradas: ${se.inalteradas}
-Total verificado: ${se.total}`);
-                          } catch (se) {
-                            showAlert('Falha ao recalcular: ' + (se?.message || 'erro desconhecido'));
+Vendas alteradas: ${resumo.alteradas}
+Vendas inalteradas: ${resumo.inalteradas}
+Total verificado: ${resumo.total}`);
+                          } catch (err) {
+                            showAlert('Falha ao recalcular: ' + (err?.message || 'erro desconhecido'));
                           }
                         },
                         {
@@ -1694,7 +1705,7 @@ Total verificado: ${se.total}`);
             </div>
           );
         })()}
-      {l === 'fiscal' && p && (
+      {tab === 'fiscal' && configs && (
         <div className="card">
           <h3
             style={{
@@ -1707,11 +1718,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>Inscrição Estadual</label>
               <input
-                value={p.empresa_ie || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_ie: N.target.value.replace(/\D/g, ''),
+                value={configs.empresa_ie || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_ie: evt.target.value.replace(/\D/g, ''),
                   })
                 }
                 placeholder="Apenas números"
@@ -1720,11 +1731,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>Inscrição Municipal (opcional)</label>
               <input
-                value={p.empresa_im || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_im: N.target.value,
+                value={configs.empresa_im || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_im: evt.target.value,
                   })
                 }
               />
@@ -1732,11 +1743,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>Regime Tributário</label>
               <select
-                value={p.empresa_regime_tributario || '1'}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_regime_tributario: N.target.value,
+                value={configs.empresa_regime_tributario || '1'}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_regime_tributario: evt.target.value,
                   })
                 }
               >
@@ -1748,11 +1759,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>CNAE Principal</label>
               <input
-                value={p.empresa_cnae || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_cnae: N.target.value.replace(/\D/g, '').slice(0, 7),
+                value={configs.empresa_cnae || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_cnae: evt.target.value.replace(/\D/g, '').slice(0, 7),
                   })
                 }
                 placeholder="7 dígitos"
@@ -1772,11 +1783,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>UF</label>
               <select
-                value={p.empresa_uf || 'SE'}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_uf: N.target.value,
+                value={configs.empresa_uf || 'SE'}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_uf: evt.target.value,
                   })
                 }
               >
@@ -1808,9 +1819,9 @@ Total verificado: ${se.total}`);
                   'SE',
                   'SP',
                   'TO',
-                ].map((N) => (
-                  <option key={N} value={N}>
-                    {N}
+                ].map((uf) => (
+                  <option key={uf} value={uf}>
+                    {uf}
                   </option>
                 ))}
               </select>
@@ -1818,11 +1829,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>CEP</label>
               <input
-                value={p.empresa_cep || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_cep: N.target.value.replace(/\D/g, '').slice(0, 8),
+                value={configs.empresa_cep || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_cep: evt.target.value.replace(/\D/g, '').slice(0, 8),
                   })
                 }
                 placeholder="00000000"
@@ -1837,11 +1848,11 @@ Total verificado: ${se.total}`);
             >
               <label>Município</label>
               <input
-                value={p.empresa_municipio_nome || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_municipio_nome: N.target.value,
+                value={configs.empresa_municipio_nome || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_municipio_nome: evt.target.value,
                   })
                 }
               />
@@ -1849,11 +1860,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>Código IBGE do Município</label>
               <input
-                value={p.empresa_municipio_ibge || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_municipio_ibge: N.target.value.replace(/\D/g, '').slice(0, 7),
+                value={configs.empresa_municipio_ibge || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_municipio_ibge: evt.target.value.replace(/\D/g, '').slice(0, 7),
                   })
                 }
                 placeholder="7 dígitos"
@@ -1870,11 +1881,11 @@ Total verificado: ${se.total}`);
             >
               <label>Logradouro</label>
               <input
-                value={p.empresa_logradouro || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_logradouro: N.target.value,
+                value={configs.empresa_logradouro || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_logradouro: evt.target.value,
                   })
                 }
               />
@@ -1882,11 +1893,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>Número</label>
               <input
-                value={p.empresa_numero || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_numero: N.target.value,
+                value={configs.empresa_numero || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_numero: evt.target.value,
                   })
                 }
               />
@@ -1899,11 +1910,11 @@ Total verificado: ${se.total}`);
             >
               <label>Bairro</label>
               <input
-                value={p.empresa_bairro || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_bairro: N.target.value,
+                value={configs.empresa_bairro || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_bairro: evt.target.value,
                   })
                 }
               />
@@ -1916,11 +1927,11 @@ Total verificado: ${se.total}`);
             >
               <label>Complemento</label>
               <input
-                value={p.empresa_complemento || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    empresa_complemento: N.target.value,
+                value={configs.empresa_complemento || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    empresa_complemento: evt.target.value,
                   })
                 }
               />
@@ -1944,11 +1955,11 @@ Total verificado: ${se.total}`);
               <label>Token de Homologação</label>
               <input
                 type="password"
-                value={p.nfce_focus_token_homolog || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    nfce_focus_token_homolog: N.target.value,
+                value={configs.nfce_focus_token_homolog || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    nfce_focus_token_homolog: evt.target.value,
                   })
                 }
                 placeholder="Token gerado no painel Focus NFe (ambiente teste)"
@@ -1963,11 +1974,11 @@ Total verificado: ${se.total}`);
               <label>Token de Produção</label>
               <input
                 type="password"
-                value={p.nfce_focus_token_prod || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    nfce_focus_token_prod: N.target.value,
+                value={configs.nfce_focus_token_prod || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    nfce_focus_token_prod: evt.target.value,
                   })
                 }
                 placeholder="Token gerado no painel Focus NFe (ambiente real)"
@@ -1978,11 +1989,11 @@ Total verificado: ${se.total}`);
             <div className="form-group">
               <label>CSC ID (Token Identificador)</label>
               <input
-                value={p.nfce_csc_id || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    nfce_csc_id: N.target.value.replace(/\D/g, ''),
+                value={configs.nfce_csc_id || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    nfce_csc_id: evt.target.value.replace(/\D/g, ''),
                   })
                 }
                 placeholder="Ex: 000001"
@@ -1997,11 +2008,11 @@ Total verificado: ${se.total}`);
               <label>CSC Token (Código de Segurança do Contribuinte)</label>
               <input
                 type="password"
-                value={p.nfce_csc_token || ''}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    nfce_csc_token: N.target.value,
+                value={configs.nfce_csc_token || ''}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    nfce_csc_token: evt.target.value,
                   })
                 }
                 placeholder="Hash gerado no portal SEFAZ"
@@ -2013,11 +2024,11 @@ Total verificado: ${se.total}`);
                 type="number"
                 min="1"
                 max="999"
-                value={p.nfce_serie || '1'}
-                onChange={(N) =>
-                  j({
-                    ...p,
-                    nfce_serie: N.target.value,
+                value={configs.nfce_serie || '1'}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    nfce_serie: evt.target.value,
                   })
                 }
               />
@@ -2050,10 +2061,10 @@ Total verificado: ${se.total}`);
                     type="radio"
                     name="nfce_ambiente"
                     value="2"
-                    checked={String(p.nfce_ambiente || '2') === '2'}
+                    checked={String(configs.nfce_ambiente || '2') === '2'}
                     onChange={() =>
-                      j({
-                        ...p,
+                      setConfigs({
+                        ...configs,
                         nfce_ambiente: '2',
                       })
                     }
@@ -2072,10 +2083,10 @@ Total verificado: ${se.total}`);
                     type="radio"
                     name="nfce_ambiente"
                     value="1"
-                    checked={String(p.nfce_ambiente || '2') === '1'}
+                    checked={String(configs.nfce_ambiente || '2') === '1'}
                     onChange={() =>
-                      j({
-                        ...p,
+                      setConfigs({
+                        ...configs,
                         nfce_ambiente: '1',
                       })
                     }
@@ -2106,11 +2117,11 @@ Total verificado: ${se.total}`);
                 >
                   <input
                     type="checkbox"
-                    checked={String(p.nfce_auto_emitir || '0') === '1'}
-                    onChange={(N) =>
-                      j({
-                        ...p,
-                        nfce_auto_emitir: N.target.checked ? '1' : '0',
+                    checked={String(configs.nfce_auto_emitir || '0') === '1'}
+                    onChange={(evt) =>
+                      setConfigs({
+                        ...configs,
+                        nfce_auto_emitir: evt.target.checked ? '1' : '0',
                       })
                     }
                   />
@@ -2135,7 +2146,7 @@ Total verificado: ${se.total}`);
               fontSize: 13,
             }}
           >
-            {J === null && (
+            {produtosSemNcm === null && (
               <span
                 style={{
                   color: 'var(--text-secondary)',
@@ -2144,7 +2155,7 @@ Total verificado: ${se.total}`);
                 Carregando...
               </span>
             )}
-            {J !== null && J.length === 0 && (
+            {produtosSemNcm !== null && produtosSemNcm.length === 0 && (
               <span
                 style={{
                   color: 'var(--success, #2da44e)',
@@ -2153,7 +2164,7 @@ Total verificado: ${se.total}`);
                 Todos os produtos têm NCM preenchido.
               </span>
             )}
-            {J !== null && J.length > 0 && (
+            {produtosSemNcm !== null && produtosSemNcm.length > 0 && (
               <div>
                 <div
                   style={{
@@ -2161,7 +2172,7 @@ Total verificado: ${se.total}`);
                     marginBottom: 8,
                   }}
                 >
-                  {J.length} produto(s) sem NCM — não emitirão NFC-e até serem corrigidos:
+                  {produtosSemNcm.length} produto(s) sem NCM — não emitirão NFC-e até serem corrigidos:
                 </div>
                 <ul
                   style={{
@@ -2171,24 +2182,24 @@ Total verificado: ${se.total}`);
                     overflowY: 'auto',
                   }}
                 >
-                  {J.slice(0, 20).map((N) => (
+                  {produtosSemNcm.slice(0, 20).map((produtoSemNcm) => (
                     <li
-                      key={N.id}
+                      key={produtoSemNcm.id}
                       style={{
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      {N.nome}
+                      {produtoSemNcm.nome}
                     </li>
                   ))}
-                  {J.length > 20 && (
+                  {produtosSemNcm.length > 20 && (
                     <li
                       style={{
                         color: 'var(--text-secondary)',
                         fontStyle: 'italic',
                       }}
                     >
-                      e mais {J.length - 20}...
+                      e mais {produtosSemNcm.length - 20}...
                     </li>
                   )}
                 </ul>
@@ -2201,36 +2212,36 @@ Total verificado: ${se.total}`);
               marginTop: 16,
             }}
             onClick={() => {
-              const N = {
-                empresa_ie: p.empresa_ie || '',
-                empresa_im: p.empresa_im || '',
-                empresa_regime_tributario: p.empresa_regime_tributario || '1',
-                empresa_cnae: p.empresa_cnae || '',
-                empresa_uf: p.empresa_uf || 'SE',
-                empresa_cep: p.empresa_cep || '',
-                empresa_municipio_nome: p.empresa_municipio_nome || '',
-                empresa_municipio_ibge: p.empresa_municipio_ibge || '',
-                empresa_logradouro: p.empresa_logradouro || '',
-                empresa_numero: p.empresa_numero || '',
-                empresa_bairro: p.empresa_bairro || '',
-                empresa_complemento: p.empresa_complemento || '',
-                nfce_focus_token_homolog: p.nfce_focus_token_homolog || '',
-                nfce_focus_token_prod: p.nfce_focus_token_prod || '',
-                nfce_csc_id: p.nfce_csc_id || '',
-                nfce_csc_token: p.nfce_csc_token || '',
-                nfce_serie: p.nfce_serie || '1',
-                nfce_ambiente: p.nfce_ambiente || '2',
-                nfce_auto_emitir: p.nfce_auto_emitir || '0',
+              const payloadFiscal = {
+                empresa_ie: configs.empresa_ie || '',
+                empresa_im: configs.empresa_im || '',
+                empresa_regime_tributario: configs.empresa_regime_tributario || '1',
+                empresa_cnae: configs.empresa_cnae || '',
+                empresa_uf: configs.empresa_uf || 'SE',
+                empresa_cep: configs.empresa_cep || '',
+                empresa_municipio_nome: configs.empresa_municipio_nome || '',
+                empresa_municipio_ibge: configs.empresa_municipio_ibge || '',
+                empresa_logradouro: configs.empresa_logradouro || '',
+                empresa_numero: configs.empresa_numero || '',
+                empresa_bairro: configs.empresa_bairro || '',
+                empresa_complemento: configs.empresa_complemento || '',
+                nfce_focus_token_homolog: configs.nfce_focus_token_homolog || '',
+                nfce_focus_token_prod: configs.nfce_focus_token_prod || '',
+                nfce_csc_id: configs.nfce_csc_id || '',
+                nfce_csc_token: configs.nfce_csc_token || '',
+                nfce_serie: configs.nfce_serie || '1',
+                nfce_ambiente: configs.nfce_ambiente || '2',
+                nfce_auto_emitir: configs.nfce_auto_emitir || '0',
               };
               askConfirm(
                 'Salvar configurações fiscais (NFC-e)?',
                 async () => {
                   try {
-                    await window.api.put('/api/configuracoes', N);
+                    await window.api.put('/api/configuracoes', payloadFiscal);
                     showAlert('Configurações fiscais salvas!');
-                  } catch (W) {
-                    const be = getErrorMessage(W);
-                    showAlert(be, {
+                  } catch (err) {
+                    const mensagem = getErrorMessage(err);
+                    showAlert(mensagem, {
                       title: 'Erro ao salvar',
                       danger: true,
                     });
@@ -2247,7 +2258,7 @@ Total verificado: ${se.total}`);
           </button>
         </div>
       )}
-      {l === 'operacional' && p && (
+      {tab === 'operacional' && configs && (
         <div className="card">
           <h3
             style={{
@@ -2257,7 +2268,7 @@ Total verificado: ${se.total}`);
             Configurações Operacionais
           </h3>
           {(() => {
-            const N = de();
+            const etiquetaAtual = getEtiquetaConfig();
             return (
               <div
                 style={{
@@ -2281,10 +2292,10 @@ Total verificado: ${se.total}`);
                       min="25"
                       max="120"
                       step="1"
-                      value={N.largura}
-                      onChange={(W) =>
-                        Se({
-                          largura: toNumberOr(W.target.value, ETIQUETA_DEFAULTS.largura),
+                      value={etiquetaAtual.largura}
+                      onChange={(evt) =>
+                        setEtiquetaConfig({
+                          largura: toNumberOr(evt.target.value, ETIQUETA_DEFAULTS.largura),
                         })
                       }
                     />
@@ -2296,10 +2307,10 @@ Total verificado: ${se.total}`);
                       min="15"
                       max="80"
                       step="1"
-                      value={N.altura}
-                      onChange={(W) =>
-                        Se({
-                          altura: toNumberOr(W.target.value, ETIQUETA_DEFAULTS.altura),
+                      value={etiquetaAtual.altura}
+                      onChange={(evt) =>
+                        setEtiquetaConfig({
+                          altura: toNumberOr(evt.target.value, ETIQUETA_DEFAULTS.altura),
                         })
                       }
                     />
@@ -2313,10 +2324,10 @@ Total verificado: ${se.total}`);
                       min="0"
                       max="8"
                       step="0.1"
-                      value={N.margem}
-                      onChange={(W) =>
-                        Se({
-                          margem: toNumberOr(W.target.value, ETIQUETA_DEFAULTS.margem),
+                      value={etiquetaAtual.margem}
+                      onChange={(evt) =>
+                        setEtiquetaConfig({
+                          margem: toNumberOr(evt.target.value, ETIQUETA_DEFAULTS.margem),
                         })
                       }
                     />
@@ -2328,10 +2339,10 @@ Total verificado: ${se.total}`);
                       min="6"
                       max="30"
                       step="1"
-                      value={N.barcodeAltura}
-                      onChange={(W) =>
-                        Se({
-                          barcodeAltura: toNumberOr(W.target.value, ETIQUETA_DEFAULTS.barcodeAltura),
+                      value={etiquetaAtual.barcodeAltura}
+                      onChange={(evt) =>
+                        setEtiquetaConfig({
+                          barcodeAltura: toNumberOr(evt.target.value, ETIQUETA_DEFAULTS.barcodeAltura),
                         })
                       }
                     />
@@ -2340,14 +2351,17 @@ Total verificado: ${se.total}`);
                 <div className="form-group">
                   <label>Modelo da etiqueta</label>
                   <select
-                    value={N.modelo}
-                    onChange={(W) =>
-                      Se({
-                        modelo: W.target.value,
+                    value={etiquetaAtual.modelo}
+                    onChange={(evt) =>
+                      setEtiquetaConfig({
+                        modelo: evt.target.value,
                       })
                     }
                   >
                     <option value="completo">Completo: produto, variação, código e preço</option>
+                    <option value="so_cartao">
+                      Só preço cartão: produto, variação, código e preço cartão
+                    </option>
                     <option value="sem_preco">Sem preço: produto, variação e código</option>
                   </select>
                 </div>
@@ -2359,12 +2373,12 @@ Total verificado: ${se.total}`);
                       min="1"
                       max="6"
                       step="1"
-                      value={N.colunas ?? 1}
-                      onChange={(W) =>
-                        Se({
+                      value={etiquetaAtual.colunas ?? 1}
+                      onChange={(evt) =>
+                        setEtiquetaConfig({
                           colunas: Math.max(
                             1,
-                            Math.min(6, Math.round(toNumberOr(W.target.value, ETIQUETA_DEFAULTS.colunas))),
+                            Math.min(6, Math.round(toNumberOr(evt.target.value, ETIQUETA_DEFAULTS.colunas))),
                           ),
                         })
                       }
@@ -2386,13 +2400,13 @@ Total verificado: ${se.total}`);
                       min="0"
                       max="20"
                       step="0.1"
-                      value={N.gapColuna ?? 0}
-                      onChange={(W) =>
-                        Se({
-                          gapColuna: Math.max(0, toNumberOr(W.target.value, ETIQUETA_DEFAULTS.gapColuna)),
+                      value={etiquetaAtual.gapColuna ?? 0}
+                      onChange={(evt) =>
+                        setEtiquetaConfig({
+                          gapColuna: Math.max(0, toNumberOr(evt.target.value, ETIQUETA_DEFAULTS.gapColuna)),
                         })
                       }
-                      disabled={(N.colunas ?? 1) <= 1}
+                      disabled={(etiquetaAtual.colunas ?? 1) <= 1}
                     />
                     <p
                       style={{
@@ -2421,20 +2435,20 @@ Total verificado: ${se.total}`);
             <label>Tamanhos disponíveis (separados por vírgula)</label>
             <input
               value={
-                p.tamanhos_estoque_text !== undefined
-                  ? p.tamanhos_estoque_text
+                configs.tamanhos_estoque_text !== undefined
+                  ? configs.tamanhos_estoque_text
                   : (() => {
                       try {
-                        return JSON.parse(p.tamanhos_estoque || '[]').join(', ');
+                        return JSON.parse(configs.tamanhos_estoque || '[]').join(', ');
                       } catch {
                         return 'PP, P, M, G, GG, XG, XXG, 36, 38, 40, 42, 44, 46';
                       }
                     })()
               }
-              onChange={(N) =>
-                j({
-                  ...p,
-                  tamanhos_estoque_text: N.target.value,
+              onChange={(evt) =>
+                setConfigs({
+                  ...configs,
+                  tamanhos_estoque_text: evt.target.value,
                 })
               }
               placeholder="PP, P, M, G, GG, 36, 38, 40..."
@@ -2456,11 +2470,11 @@ Total verificado: ${se.total}`);
               min="0"
               max="100"
               step="0.1"
-              value={p.desconto_max_sem_senha ?? 10}
-              onChange={(N) =>
-                j({
-                  ...p,
-                  desconto_max_sem_senha: N.target.value,
+              value={configs.desconto_max_sem_senha ?? 10}
+              onChange={(evt) =>
+                setConfigs({
+                  ...configs,
+                  desconto_max_sem_senha: evt.target.value,
                 })
               }
             />
@@ -2475,13 +2489,38 @@ Total verificado: ${se.total}`);
             </p>
           </div>
           <div className="form-group">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={String(configs.cupom_auto_imprimir || '0') === '1'}
+                onChange={(evt) =>
+                  setConfigs({
+                    ...configs,
+                    cupom_auto_imprimir: evt.target.checked ? '1' : '0',
+                  })
+                }
+                style={{ width: 'auto', margin: 0 }}
+              />
+              Imprimir o cupom automaticamente ao finalizar a venda
+            </label>
+            <p
+              style={{
+                fontSize: 12,
+                color: 'var(--text-secondary)',
+                marginTop: 4,
+              }}
+            >
+              Só funciona com uma impressora padrão definida na aba Impressora.
+            </p>
+          </div>
+          <div className="form-group">
             <label>Chave PIX (QR no cupom)</label>
             <input
-              value={p.pix_chave || ''}
-              onChange={(N) =>
-                j({
-                  ...p,
-                  pix_chave: N.target.value,
+              value={configs.pix_chave || ''}
+              onChange={(evt) =>
+                setConfigs({
+                  ...configs,
+                  pix_chave: evt.target.value,
                 })
               }
               placeholder="email@empresa.com, CPF, telefone ou chave aleatória"
@@ -2490,11 +2529,11 @@ Total verificado: ${se.total}`);
           <div className="form-group">
             <label>Nome do recebedor PIX</label>
             <input
-              value={p.pix_nome || ''}
-              onChange={(N) =>
-                j({
-                  ...p,
-                  pix_nome: N.target.value,
+              value={configs.pix_nome || ''}
+              onChange={(evt) =>
+                setConfigs({
+                  ...configs,
+                  pix_nome: evt.target.value,
                 })
               }
               placeholder="Ex: Loja XYZ"
@@ -2504,11 +2543,11 @@ Total verificado: ${se.total}`);
           <div className="form-group">
             <label>Cidade do recebedor PIX</label>
             <input
-              value={p.pix_cidade || ''}
-              onChange={(N) =>
-                j({
-                  ...p,
-                  pix_cidade: N.target.value,
+              value={configs.pix_cidade || ''}
+              onChange={(evt) =>
+                setConfigs({
+                  ...configs,
+                  pix_cidade: evt.target.value,
                 })
               }
               placeholder="Ex: São Paulo"
@@ -2518,28 +2557,30 @@ Total verificado: ${se.total}`);
           <button
             className="btn-success"
             onClick={() => {
-              const N = {};
-              if (p.tamanhos_estoque_text !== undefined) {
-                const W = p.tamanhos_estoque_text
+              const payloadOperacional = {};
+              if (configs.tamanhos_estoque_text !== undefined) {
+                const tamanhosLista = configs.tamanhos_estoque_text
                   .split(',')
-                  .map((be) => be.trim())
+                  .map((tamanhoItem) => tamanhoItem.trim())
                   .filter(Boolean);
-                N.tamanhos_estoque = JSON.stringify(W);
+                payloadOperacional.tamanhos_estoque = JSON.stringify(tamanhosLista);
               }
-              N.desconto_max_sem_senha = Number(p.desconto_max_sem_senha) || 0;
-              N.pix_chave = p.pix_chave || '';
-              N.pix_nome = p.pix_nome || '';
-              N.pix_cidade = p.pix_cidade || '';
-              N.etiqueta_config = p.etiqueta_config || JSON.stringify(ETIQUETA_DEFAULTS);
+              payloadOperacional.desconto_max_sem_senha = Number(configs.desconto_max_sem_senha) || 0;
+              payloadOperacional.cupom_auto_imprimir = String(configs.cupom_auto_imprimir || '0') === '1' ? '1' : '0';
+              payloadOperacional.pix_chave = configs.pix_chave || '';
+              payloadOperacional.pix_nome = configs.pix_nome || '';
+              payloadOperacional.pix_cidade = configs.pix_cidade || '';
+              payloadOperacional.etiqueta_config =
+                configs.etiqueta_config || JSON.stringify(ETIQUETA_DEFAULTS);
               askConfirm(
                 'Salvar configurações operacionais?',
                 async () => {
                   try {
-                    await window.api.put('/api/configuracoes', N);
+                    await window.api.put('/api/configuracoes', payloadOperacional);
                     showAlert('Configurações salvas!');
-                  } catch (W) {
-                    const be = getErrorMessage(W);
-                    showAlert(be, {
+                  } catch (err) {
+                    const mensagem = getErrorMessage(err);
+                    showAlert(mensagem, {
                       title: 'Erro ao salvar',
                       danger: true,
                     });
@@ -2556,8 +2597,8 @@ Total verificado: ${se.total}`);
           </button>
         </div>
       )}
-      {l === 'auditoria' && <Auditoria />}
-      {l === 'backup' && <Backup user={user} />}
+      {tab === 'auditoria' && <Auditoria />}
+      {tab === 'backup' && <Backup user={user} />}
       {modalEl}
     </div>
   ) : (

@@ -1,137 +1,153 @@
 import { useEffect, useState } from 'react';
 import { exportPDF } from '../utils/pdfExport';
-
-function hojeISO(i = new Date()) {
-  const l = i.getFullYear();
-  const f = String(i.getMonth() + 1).padStart(2, '0');
-  const h = String(i.getDate()).padStart(2, '0');
-  return `${l}-${f}-${h}`;
+function hojeISO(data = new Date()) {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  const dia = String(data.getDate()).padStart(2, '0');
+  return `${ano}-${mes}-${dia}`;
 }
-
-function mesAtualISO(i = new Date()) {
-  const l = i.getFullYear();
-  const f = String(i.getMonth() + 1).padStart(2, '0');
-  return `${l}-${f}`;
+function mesAtualISO(data = new Date()) {
+  const ano = data.getFullYear();
+  const mes = String(data.getMonth() + 1).padStart(2, '0');
+  return `${ano}-${mes}`;
 }
-
 export default function FechamentoCaixa({ user }) {
-  const [l, f] = useState(null);
-  const [h, y] = useState('diario');
-  const [p, j] = useState(hojeISO());
-  const [g, m] = useState(mesAtualISO());
-  const [a, s] = useState('1');
+  const [fechamento, setFechamento] = useState(null);
+  const [periodo, setPeriodo] = useState('diario');
+  const [data, setData] = useState(hojeISO());
+  const [mes, setMes] = useState(mesAtualISO());
+  const [quinzena, setQuinzena] = useState('1');
+  const [erroCarga, setErroCarga] = useState(null);
   useEffect(() => {
-    u();
-  }, [h, p, g, a]);
-  const d = () => {
-    if (h === 'diario')
+    loadFechamento();
+  }, [periodo, data, mes, quinzena]);
+  const getDateRange = () => {
+    if (periodo === 'diario')
       return {
-        data_inicio: p,
-        data_fim: p,
+        data_inicio: data,
+        data_fim: data,
       };
-    const [k, A] = g.split('-').map(Number);
-    const $ = new Date(k, A, 0).getDate();
-    return h === 'quinzenal'
-      ? a === '1'
+    const [anoRef, mesNumero] = mes.split('-').map(Number);
+    const ultimoDia = new Date(anoRef, mesNumero, 0).getDate();
+    return periodo === 'quinzenal'
+      ? quinzena === '1'
         ? {
-            data_inicio: `${g}-01`,
-            data_fim: `${g}-15`,
+            data_inicio: `${mes}-01`,
+            data_fim: `${mes}-15`,
           }
         : {
-            data_inicio: `${g}-16`,
-            data_fim: `${g}-${String($).padStart(2, '0')}`,
+            data_inicio: `${mes}-16`,
+            data_fim: `${mes}-${String(ultimoDia).padStart(2, '0')}`,
           }
       : {
-          data_inicio: `${g}-01`,
-          data_fim: `${g}-${String($).padStart(2, '0')}`,
+          data_inicio: `${mes}-01`,
+          data_fim: `${mes}-${String(ultimoDia).padStart(2, '0')}`,
         };
   };
-  const u = () => {
-    const { data_inicio, data_fim } = d();
-    window.api.get(`/api/relatorios/fechamento?data_inicio=${data_inicio}&data_fim=${data_fim}`).then(f);
+  const loadFechamento = () => {
+    const { data_inicio, data_fim } = getDateRange();
+    window.api
+      .get(`/api/relatorios/fechamento?data_inicio=${data_inicio}&data_fim=${data_fim}`)
+      .then((dados) => {
+        setErroCarga(null);
+        setFechamento(dados);
+      })
+      .catch((err) => setErroCarga(err?.message || 'Falha ao carregar o fechamento'));
   };
-  const v = () => {
-    const { data_inicio, data_fim } = d();
-    if (h === 'diario') return new Date(data_inicio + 'T00:00:00').toLocaleDateString('pt-BR');
-    if (h === 'quinzenal') {
-      const J = a === '1' ? '1ª Quinzena' : '2ª Quinzena';
-      const [z, T] = g.split('-');
-      return `${J} de ${new Date(Number(z), Number(T) - 1, 1).toLocaleDateString('pt-BR', {
+  const getPeriodoLabel = () => {
+    const { data_inicio, data_fim } = getDateRange();
+    if (periodo === 'diario') return new Date(data_inicio + 'T00:00:00').toLocaleDateString('pt-BR');
+    if (periodo === 'quinzenal') {
+      const nomeQuinzena = quinzena === '1' ? '1ª Quinzena' : '2ª Quinzena';
+      const [anoQuinzena, mesQuinzena] = mes.split('-');
+      return `${nomeQuinzena} de ${new Date(
+        Number(anoQuinzena),
+        Number(mesQuinzena) - 1,
+        1,
+      ).toLocaleDateString('pt-BR', {
         month: 'long',
         year: 'numeric',
       })}`;
     }
-    const [$, ee] = g.split('-');
-    return new Date(Number($), Number(ee) - 1, 1).toLocaleDateString('pt-BR', {
+    const [anoMensal, mesMensal] = mes.split('-');
+    return new Date(Number(anoMensal), Number(mesMensal) - 1, 1).toLocaleDateString('pt-BR', {
       month: 'long',
       year: 'numeric',
     });
   };
-  const w = () => {
-    const { data_inicio, data_fim } = d();
-    return h === 'diario'
+  const getFilename = () => {
+    const { data_inicio, data_fim } = getDateRange();
+    return periodo === 'diario'
       ? `fechamento-caixa-${data_inicio}.pdf`
-      : h === 'quinzenal'
+      : periodo === 'quinzenal'
         ? `fechamento-quinzenal-${data_inicio}-${data_fim}.pdf`
-        : `fechamento-mensal-${g}.pdf`;
+        : `fechamento-mensal-${mes}.pdf`;
   };
-  const _ = (k) => `R$ ${Number(k).toFixed(2)}`;
-  const P = () => {
-    if (!l) return;
-    const k = `Fechamento de Caixa - ${v()}`;
-    const A = ['Resumo', 'Valor'];
-    const $ = [
-      ['Total Vendas', _(l.total_vendas)],
-      ['Despesas', _(l.total_despesas)],
-      ['Devoluções', l.devolucoes_qtd > 0 ? `-${_(l.total_devolucoes)} (${l.devolucoes_qtd}x)` : 'Nenhuma'],
-      ['Taxas Cartão', l.total_taxas_cartao > 0 ? `-${_(l.total_taxas_cartao)}` : 'Nenhuma'],
-      ['Líquido', _(l.liquido)],
-      ['Total em Caixa', _(l.dinheiro_em_caixa)],
-      ['Ticket Médio', _(l.ticket_medio)],
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
+  const exportToPDF = () => {
+    if (!fechamento) return;
+    const titulo = `Fechamento de Caixa - ${getPeriodoLabel()}`;
+    const cabecalhos = ['Resumo', 'Valor'];
+    const linhas = [
+      ['Total Vendas', formatCurrency(fechamento.total_vendas)],
+      ['Despesas', formatCurrency(fechamento.total_despesas)],
+      [
+        'Devoluções',
+        fechamento.devolucoes_qtd > 0
+          ? `-${formatCurrency(fechamento.total_devolucoes)} (${fechamento.devolucoes_qtd}x)`
+          : 'Nenhuma',
+      ],
+      [
+        'Taxas Cartão',
+        fechamento.total_taxas_cartao > 0 ? `-${formatCurrency(fechamento.total_taxas_cartao)}` : 'Nenhuma',
+      ],
+      ['Líquido', formatCurrency(fechamento.liquido)],
+      ['Total em Caixa', formatCurrency(fechamento.dinheiro_em_caixa)],
+      ['Ticket Médio', formatCurrency(fechamento.ticket_medio)],
     ];
-    if (l.por_pagamento && l.por_pagamento.some((J) => J.qtd > 0)) {
-      $.push(['', '']);
-      $.push(['Forma de Pagamento', 'Qtd / Total']);
-      l.por_pagamento
-        .filter((J) => J.qtd > 0)
-        .forEach((J) => {
-          $.push([J.nome, `${J.qtd} - ${_(J.total)}`]);
+    if (fechamento.por_pagamento && fechamento.por_pagamento.some((pagamento) => pagamento.qtd > 0)) {
+      linhas.push(['', '']);
+      linhas.push(['Forma de Pagamento', 'Qtd / Total']);
+      fechamento.por_pagamento
+        .filter((pagamento) => pagamento.qtd > 0)
+        .forEach((pagamento) => {
+          linhas.push([pagamento.nome, `${pagamento.qtd} - ${formatCurrency(pagamento.total)}`]);
         });
     }
-    if (l.por_usuario && l.por_usuario.length > 0) {
-      $.push(['', '']);
-      $.push(['Vendedor', 'Qtd / Total']);
-      l.por_usuario.forEach((J) => {
-        $.push([J.nome, `${J.qtd} - ${_(J.total)}`]);
+    if (fechamento.por_usuario && fechamento.por_usuario.length > 0) {
+      linhas.push(['', '']);
+      linhas.push(['Vendedor', 'Qtd / Total']);
+      fechamento.por_usuario.forEach((vendedor) => {
+        linhas.push([vendedor.nome, `${vendedor.qtd} - ${formatCurrency(vendedor.total)}`]);
       });
     }
-    if (l.vendas_detalhes && l.vendas_detalhes.length > 0) {
-      $.push(['', '']);
-      $.push(['# Venda', 'Data / Pagamento / Total / Taxa / Líquido']);
-      l.vendas_detalhes.forEach((J) => {
-        const z = `${new Date(J.data).toLocaleString('pt-BR', {
+    if (fechamento.vendas_detalhes && fechamento.vendas_detalhes.length > 0) {
+      linhas.push(['', '']);
+      linhas.push(['# Venda', 'Data / Pagamento / Total / Taxa / Líquido']);
+      fechamento.vendas_detalhes.forEach((venda) => {
+        const descricaoVenda = `${new Date(venda.data).toLocaleString('pt-BR', {
           day: '2-digit',
           month: '2-digit',
           hour: '2-digit',
           minute: '2-digit',
-        })} - ${J.forma_pagamento}${J.parcelas > 1 ? ` ${J.parcelas}x` : ''} - ${_(J.total)}`;
-        const T =
-          J.valor_taxa_cartao > 0
-            ? ` - Taxa ${Number(J.taxa_cartao_pct).toFixed(2)}%: -${_(J.valor_taxa_cartao)} - Líq: ${_(J.valor_liquido)}`
+        })} - ${venda.forma_pagamento}${venda.parcelas > 1 ? ` ${venda.parcelas}x` : ''} - ${formatCurrency(venda.total)}`;
+        const textoTaxa =
+          venda.valor_taxa_cartao > 0
+            ? ` - Taxa ${Number(venda.taxa_cartao_pct).toFixed(2)}%: -${formatCurrency(venda.valor_taxa_cartao)} - Líq: ${formatCurrency(venda.valor_liquido)}`
             : '';
-        $.push([`#${J.id}`, z + T]);
+        linhas.push([`#${venda.id}`, descricaoVenda + textoTaxa]);
       });
     }
-    const ee = `Total: ${_(l.total_vendas)} | Líquido: ${_(l.liquido)}`;
+    const rodape = `Total: ${formatCurrency(fechamento.total_vendas)} | Líquido: ${formatCurrency(fechamento.liquido)}`;
     exportPDF({
-      title: k,
-      headers: A,
-      data: $,
-      footer: ee,
-      filename: w(),
+      title: titulo,
+      headers: cabecalhos,
+      data: linhas,
+      footer: rodape,
+      filename: getFilename(),
     });
   };
-  return l ? (
+  return fechamento ? (
     <div>
       <div
         style={{
@@ -153,8 +169,8 @@ export default function FechamentoCaixa({ user }) {
           }}
         >
           <select
-            value={h}
-            onChange={(k) => y(k.target.value)}
+            value={periodo}
+            onChange={(evt) => setPeriodo(evt.target.value)}
             style={{
               width: 'auto',
             }}
@@ -163,30 +179,30 @@ export default function FechamentoCaixa({ user }) {
             <option value="quinzenal">Quinzenal</option>
             <option value="mensal">Mensal</option>
           </select>
-          {h === 'diario' && (
+          {periodo === 'diario' && (
             <input
               type="date"
-              value={p}
-              onChange={(k) => j(k.target.value)}
+              value={data}
+              onChange={(evt) => setData(evt.target.value)}
               style={{
                 width: 'auto',
               }}
             />
           )}
-          {(h === 'quinzenal' || h === 'mensal') && (
+          {(periodo === 'quinzenal' || periodo === 'mensal') && (
             <input
               type="month"
-              value={g}
-              onChange={(k) => m(k.target.value)}
+              value={mes}
+              onChange={(evt) => setMes(evt.target.value)}
               style={{
                 width: 'auto',
               }}
             />
           )}
-          {h === 'quinzenal' && (
+          {periodo === 'quinzenal' && (
             <select
-              value={a}
-              onChange={(k) => s(k.target.value)}
+              value={quinzena}
+              onChange={(evt) => setQuinzena(evt.target.value)}
               style={{
                 width: 'auto',
               }}
@@ -197,7 +213,7 @@ export default function FechamentoCaixa({ user }) {
           )}
           <button
             className="btn-secondary"
-            onClick={P}
+            onClick={exportToPDF}
             style={{
               marginLeft: 8,
             }}
@@ -219,7 +235,7 @@ export default function FechamentoCaixa({ user }) {
             color: 'var(--text-primary)',
           }}
         >
-          {v()}
+          {getPeriodoLabel()}
         </strong>
       </p>
       <div
@@ -252,7 +268,7 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--accent)',
             }}
           >
-            {_(l.total_vendas)}
+            {formatCurrency(fechamento.total_vendas)}
           </p>
           <p
             style={{
@@ -260,7 +276,7 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--text-secondary)',
             }}
           >
-            {l.vendas} vendas
+            {fechamento.vendas} vendas
           </p>
         </div>
         <div
@@ -285,7 +301,7 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--danger)',
             }}
           >
-            {_(l.total_despesas)}
+            {formatCurrency(fechamento.total_despesas)}
           </p>
         </div>
         <div
@@ -310,7 +326,9 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--danger)',
             }}
           >
-            {l.devolucoes_qtd > 0 ? `-${_(l.total_devolucoes)}` : _(0)}
+            {fechamento.devolucoes_qtd > 0
+              ? `-${formatCurrency(fechamento.total_devolucoes)}`
+              : formatCurrency(0)}
           </p>
           <p
             style={{
@@ -318,7 +336,7 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--text-secondary)',
             }}
           >
-            {l.devolucoes_qtd} devolução(ões)
+            {fechamento.devolucoes_qtd} devolução(ões)
           </p>
         </div>
         <div
@@ -343,7 +361,9 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--danger)',
             }}
           >
-            {l.total_taxas_cartao > 0 ? `-${_(l.total_taxas_cartao)}` : _(0)}
+            {fechamento.total_taxas_cartao > 0
+              ? `-${formatCurrency(fechamento.total_taxas_cartao)}`
+              : formatCurrency(0)}
           </p>
           <p
             style={{
@@ -373,10 +393,10 @@ export default function FechamentoCaixa({ user }) {
             style={{
               fontSize: 24,
               fontWeight: 700,
-              color: l.liquido >= 0 ? 'var(--success)' : 'var(--danger)',
+              color: fechamento.liquido >= 0 ? 'var(--success)' : 'var(--danger)',
             }}
           >
-            {_(l.liquido)}
+            {formatCurrency(fechamento.liquido)}
           </p>
         </div>
         <div
@@ -401,7 +421,7 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--success)',
             }}
           >
-            {_(l.dinheiro_em_caixa)}
+            {formatCurrency(fechamento.dinheiro_em_caixa)}
           </p>
         </div>
         <div
@@ -426,7 +446,7 @@ export default function FechamentoCaixa({ user }) {
               color: 'var(--accent)',
             }}
           >
-            {_(l.ticket_medio)}
+            {formatCurrency(fechamento.ticket_medio)}
           </p>
         </div>
       </div>
@@ -452,23 +472,23 @@ export default function FechamentoCaixa({ user }) {
             </tr>
           </thead>
           <tbody>
-            {l.por_pagamento
-              .filter((k) => k.qtd > 0)
-              .map((k) => (
-                <tr key={k.nome}>
-                  <td>{k.nome}</td>
-                  <td>{k.qtd}</td>
+            {fechamento.por_pagamento
+              .filter((pagamento) => pagamento.qtd > 0)
+              .map((pagamento) => (
+                <tr key={pagamento.nome}>
+                  <td>{pagamento.nome}</td>
+                  <td>{pagamento.qtd}</td>
                   <td
                     style={{
                       fontWeight: 600,
                       color: 'var(--accent)',
                     }}
                   >
-                    {_(k.total)}
+                    {formatCurrency(pagamento.total)}
                   </td>
                 </tr>
               ))}
-            {l.por_pagamento.every((k) => k.qtd === 0) && (
+            {fechamento.por_pagamento.every((pagamento) => pagamento.qtd === 0) && (
               <tr>
                 <td
                   colSpan="3"
@@ -485,7 +505,7 @@ export default function FechamentoCaixa({ user }) {
           </tbody>
         </table>
       </div>
-      {l.por_usuario.length > 0 && (
+      {fechamento.por_usuario.length > 0 && (
         <div
           className="card"
           style={{
@@ -508,17 +528,17 @@ export default function FechamentoCaixa({ user }) {
               </tr>
             </thead>
             <tbody>
-              {l.por_usuario.map((k) => (
-                <tr key={k.usuario_id}>
-                  <td>{k.nome}</td>
-                  <td>{k.qtd}</td>
+              {fechamento.por_usuario.map((vendedor) => (
+                <tr key={vendedor.usuario_id}>
+                  <td>{vendedor.nome}</td>
+                  <td>{vendedor.qtd}</td>
                   <td
                     style={{
                       fontWeight: 600,
                       color: 'var(--accent)',
                     }}
                   >
-                    {_(k.total)}
+                    {formatCurrency(vendedor.total)}
                   </td>
                 </tr>
               ))}
@@ -526,7 +546,7 @@ export default function FechamentoCaixa({ user }) {
           </table>
         </div>
       )}
-      {l.vendas_detalhes.length > 0 && (
+      {fechamento.vendas_detalhes.length > 0 && (
         <div className="card">
           <h3
             style={{
@@ -562,11 +582,11 @@ export default function FechamentoCaixa({ user }) {
                 </tr>
               </thead>
               <tbody>
-                {l.vendas_detalhes.map((k) => (
-                  <tr key={k.id}>
-                    <td>{k.id}</td>
+                {fechamento.vendas_detalhes.map((venda) => (
+                  <tr key={venda.id}>
+                    <td>{venda.id}</td>
                     <td>
-                      {new Date(k.data).toLocaleString('pt-BR', {
+                      {new Date(venda.data).toLocaleString('pt-BR', {
                         day: '2-digit',
                         month: '2-digit',
                         hour: '2-digit',
@@ -574,8 +594,8 @@ export default function FechamentoCaixa({ user }) {
                       })}
                     </td>
                     <td>
-                      {k.forma_pagamento}
-                      {k.parcelas > 1 ? ` ${k.parcelas}x` : ''}
+                      {venda.forma_pagamento}
+                      {venda.parcelas > 1 ? ` ${venda.parcelas}x` : ''}
                     </td>
                     <td
                       style={{
@@ -583,15 +603,15 @@ export default function FechamentoCaixa({ user }) {
                         color: 'var(--accent)',
                       }}
                     >
-                      {_(k.total)}
+                      {formatCurrency(venda.total)}
                     </td>
                     <td
                       style={{
-                        color: k.valor_taxa_cartao > 0 ? 'var(--danger)' : 'var(--text-secondary)',
+                        color: venda.valor_taxa_cartao > 0 ? 'var(--danger)' : 'var(--text-secondary)',
                       }}
                     >
-                      {k.valor_taxa_cartao > 0
-                        ? `-${_(k.valor_taxa_cartao)} (${Number(k.taxa_cartao_pct).toFixed(2)}%)`
+                      {venda.valor_taxa_cartao > 0
+                        ? `-${formatCurrency(venda.valor_taxa_cartao)} (${Number(venda.taxa_cartao_pct).toFixed(2)}%)`
                         : '—'}
                     </td>
                     <td
@@ -600,7 +620,9 @@ export default function FechamentoCaixa({ user }) {
                         color: 'var(--success)',
                       }}
                     >
-                      {k.valor_taxa_cartao > 0 ? _(k.valor_liquido) : _(k.total)}
+                      {venda.valor_taxa_cartao > 0
+                        ? formatCurrency(venda.valor_liquido)
+                        : formatCurrency(venda.total)}
                     </td>
                   </tr>
                 ))}
@@ -611,6 +633,8 @@ export default function FechamentoCaixa({ user }) {
       )}
     </div>
   ) : (
-    <p>Carregando...</p>
+    <p style={{ color: erroCarga ? 'var(--danger)' : undefined }}>
+      {erroCarga ? 'Não foi possível carregar o fechamento: ' + erroCarga : 'Carregando...'}
+    </p>
   );
 }

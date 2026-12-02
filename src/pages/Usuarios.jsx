@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
 import { getErrorMessage } from '../utils/errors';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 export default function Usuarios({ user }) {
-  const [l, f] = useState([]);
-  const [h, y] = useState(false);
-  const [p, j] = useState(null);
-  const [g, m] = useState({
+  const [usuarios, setUsuarios] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
     nome: '',
     login: '',
     senha: '',
@@ -15,29 +14,29 @@ export default function Usuarios({ user }) {
     comissao: 0,
   });
   const { askConfirm, showAlert, withLoading, modalEl } = useModal();
-  useEscapeKey(h, () => {
-    y(false);
-    j(null);
+  useEscapeKey(showForm, () => {
+    setShowForm(false);
+    setEditingId(null);
   });
   useEffect(() => {
-    v();
+    loadData();
   }, []);
-  const v = () => {
-    window.api.get('/api/usuarios').then(f);
+  const loadData = () => {
+    window.api.get('/api/usuarios').then(setUsuarios);
   };
-  const w = (k = null) => {
-    if (k) {
-      j(k.id);
-      m({
-        nome: k.nome,
-        login: k.login,
+  const handleOpenForm = (usuarioEdicao = null) => {
+    if (usuarioEdicao) {
+      setEditingId(usuarioEdicao.id);
+      setForm({
+        nome: usuarioEdicao.nome,
+        login: usuarioEdicao.login,
         senha: '',
-        cargo: k.cargo,
-        comissao: k.comissao || 0,
+        cargo: usuarioEdicao.cargo,
+        comissao: usuarioEdicao.comissao || 0,
       });
     } else {
-      j(null);
-      m({
+      setEditingId(null);
+      setForm({
         nome: '',
         login: '',
         senha: '',
@@ -45,62 +44,62 @@ export default function Usuarios({ user }) {
         comissao: 0,
       });
     }
-    y(true);
+    setShowForm(true);
   };
-  const _ = async (k) => {
-    k.preventDefault();
-    const A = !!p;
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
+    const isEditing = !!editingId;
     askConfirm(
-      A ? 'Atualizar este usuário?' : 'Criar este usuário?',
+      isEditing ? 'Atualizar este usuário?' : 'Criar este usuário?',
       async () => {
         try {
           await withLoading('Salvando usuário...', () => {
-            if (A) {
-              const $ = {
-                nome: g.nome,
-                login: g.login,
-                cargo: g.cargo,
-                comissao: Number(g.comissao) || 0,
+            if (isEditing) {
+              const dadosAtualizacao = {
+                nome: form.nome,
+                login: form.login,
+                cargo: form.cargo,
+                comissao: Number(form.comissao) || 0,
               };
-              if (g.senha) {
-                $.senha = g.senha;
+              if (form.senha) {
+                dadosAtualizacao.senha = form.senha;
               }
-              return window.api.put(`/api/usuarios/${p}`, $);
+              return window.api.put(`/api/usuarios/${editingId}`, dadosAtualizacao);
             }
-            return window.api.post('/api/usuarios', g);
+            return window.api.post('/api/usuarios', form);
           });
-          m({
+          setForm({
             nome: '',
             login: '',
             senha: '',
             cargo: 'caixa',
             comissao: 0,
           });
-          y(false);
-          j(null);
-          v();
-        } catch ($) {
-          const ee = getErrorMessage($);
-          showAlert(ee, {
+          setShowForm(false);
+          setEditingId(null);
+          loadData();
+        } catch (err) {
+          const mensagemErro = getErrorMessage(err);
+          showAlert(mensagemErro, {
             title: 'Erro ao salvar',
             danger: true,
           });
         }
       },
       {
-        confirmLabel: A ? 'Atualizar' : 'Criar',
+        confirmLabel: isEditing ? 'Atualizar' : 'Criar',
         danger: false,
       },
     );
   };
-  const P = async (k) => {
+  const handleDelete = async (usuarioId) => {
     askConfirm('Desativar este usuário?', async () => {
       try {
-        await window.api.delete(`/api/usuarios/${k}`);
-        v();
-      } catch (A) {
-        const $ = getErrorMessage(A);
-        showAlert($, {
+        await window.api.delete(`/api/usuarios/${usuarioId}`);
+        loadData();
+      } catch (err) {
+        const mensagemErro = getErrorMessage(err);
+        showAlert(mensagemErro, {
           title: 'Erro ao desativar',
           danger: true,
         });
@@ -119,16 +118,16 @@ export default function Usuarios({ user }) {
       >
         <h1>Gestão de Usuários</h1>
         {(user.cargo === 'admin' || user.cargo === 'gerente') && (
-          <button className="btn-primary" onClick={() => w()}>
+          <button className="btn-primary" onClick={() => handleOpenForm()}>
             + Novo Usuário
           </button>
         )}
       </div>
-      {h && (user.cargo === 'admin' || user.cargo === 'gerente') && (
+      {showForm && (user.cargo === 'admin' || user.cargo === 'gerente') && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(k) => k.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 720,
               width: '92vw',
@@ -141,9 +140,9 @@ export default function Usuarios({ user }) {
                 marginBottom: 16,
               }}
             >
-              {p ? 'Editar Usuário' : 'Novo Usuário'}
+              {editingId ? 'Editar Usuário' : 'Novo Usuário'}
             </h3>
-            <form onSubmit={_}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
                 <div
                   className="form-group"
@@ -153,11 +152,11 @@ export default function Usuarios({ user }) {
                 >
                   <label>Nome *</label>
                   <input
-                    value={g.nome}
-                    onChange={(k) =>
-                      m({
-                        ...g,
-                        nome: k.target.value,
+                    value={form.nome}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        nome: evt.target.value,
                       })
                     }
                     required
@@ -167,11 +166,11 @@ export default function Usuarios({ user }) {
                 <div className="form-group">
                   <label>Login *</label>
                   <input
-                    value={g.login}
-                    onChange={(k) =>
-                      m({
-                        ...g,
-                        login: k.target.value,
+                    value={form.login}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        login: evt.target.value,
                       })
                     }
                     required
@@ -180,27 +179,27 @@ export default function Usuarios({ user }) {
               </div>
               <div className="form-row">
                 <div className="form-group">
-                  <label>{p ? 'Nova Senha (deixe vazio para manter)' : 'Senha *'}</label>
+                  <label>{editingId ? 'Nova Senha (deixe vazio para manter)' : 'Senha *'}</label>
                   <input
                     type="password"
-                    value={g.senha}
-                    onChange={(k) =>
-                      m({
-                        ...g,
-                        senha: k.target.value,
+                    value={form.senha}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        senha: evt.target.value,
                       })
                     }
-                    required={!p}
+                    required={!editingId}
                   />
                 </div>
                 <div className="form-group">
                   <label>Cargo</label>
                   <select
-                    value={g.cargo}
-                    onChange={(k) =>
-                      m({
-                        ...g,
-                        cargo: k.target.value,
+                    value={form.cargo}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        cargo: evt.target.value,
                       })
                     }
                   >
@@ -217,11 +216,11 @@ export default function Usuarios({ user }) {
                     min="0"
                     max="100"
                     step="0.5"
-                    value={g.comissao}
-                    onChange={(k) =>
-                      m({
-                        ...g,
-                        comissao: k.target.value,
+                    value={form.comissao}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        comissao: evt.target.value,
                       })
                     }
                     placeholder="0"
@@ -240,14 +239,14 @@ export default function Usuarios({ user }) {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    y(false);
-                    j(null);
+                    setShowForm(false);
+                    setEditingId(null);
                   }}
                 >
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
-                  {p ? 'Atualizar Usuário' : 'Salvar Usuário'}
+                  {editingId ? 'Atualizar Usuário' : 'Salvar Usuário'}
                 </button>
               </div>
             </form>
@@ -295,37 +294,38 @@ export default function Usuarios({ user }) {
               </tr>
             </thead>
             <tbody>
-              {l.map((k) => {
-                const A =
-                  k.cargo === 'admin'
+              {usuarios.map((usuarioItem) => {
+                const cargoLabel =
+                  usuarioItem.cargo === 'admin'
                     ? 'Administrador'
-                    : k.cargo === 'gerente'
+                    : usuarioItem.cargo === 'gerente'
                       ? 'Gerente'
-                      : k.cargo === 'vendedor'
+                      : usuarioItem.cargo === 'vendedor'
                         ? 'Vendedor'
                         : 'Caixa';
-                const $ = user.cargo === 'admin' || (user.cargo === 'gerente' && k.cargo !== 'admin');
+                const podeEditar =
+                  user.cargo === 'admin' || (user.cargo === 'gerente' && usuarioItem.cargo !== 'admin');
                 return (
-                  <tr key={k.id}>
-                    <td>{k.nome}</td>
-                    <td>{k.login}</td>
-                    <td>{A}</td>
-                    <td>{k.comissao > 0 ? `${k.comissao}%` : '-'}</td>
+                  <tr key={usuarioItem.id}>
+                    <td>{usuarioItem.nome}</td>
+                    <td>{usuarioItem.login}</td>
+                    <td>{cargoLabel}</td>
+                    <td>{usuarioItem.comissao > 0 ? `${usuarioItem.comissao}%` : '-'}</td>
                     <td>
-                      {k.ativo ? (
+                      {usuarioItem.ativo ? (
                         <span className="badge badge-success">Ativo</span>
                       ) : (
                         <span className="badge badge-danger">Inativo</span>
                       )}
                     </td>
-                    <td>{new Date(k.criado_em).toLocaleDateString('pt-BR')}</td>
+                    <td>{new Date(usuarioItem.criado_em).toLocaleDateString('pt-BR')}</td>
                     <td
                       style={{
                         display: 'flex',
                         gap: 4,
                       }}
                     >
-                      {$ && (
+                      {podeEditar && (
                         <>
                           <button
                             className="btn-warning"
@@ -333,18 +333,18 @@ export default function Usuarios({ user }) {
                               padding: '4px 10px',
                               fontSize: 12,
                             }}
-                            onClick={() => w(k)}
+                            onClick={() => handleOpenForm(usuarioItem)}
                           >
                             Editar
                           </button>
-                          {k.id !== user.id && (
+                          {usuarioItem.id !== user.id && (
                             <button
                               className="btn-danger"
                               style={{
                                 padding: '4px 10px',
                                 fontSize: 12,
                               }}
-                              onClick={() => P(k.id)}
+                              onClick={() => handleDelete(usuarioItem.id)}
                             >
                               Desativar
                             </button>

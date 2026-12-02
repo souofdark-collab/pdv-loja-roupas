@@ -1,19 +1,19 @@
-export function parseApiError(i) {
-  const l = String(i?.message || '');
-  const f = l.match(/^\[(\d{3})\]\s*(.*)$/);
-  return f
+export function parseApiError(erro) {
+  const mensagem = String(erro?.message || '');
+  const correspondencia = mensagem.match(/^\[(\d{3})\]\s*(.*)$/);
+  return correspondencia
     ? {
-        status: Number(f[1]),
-        cleanMsg: f[2] || l,
+        status: Number(correspondencia[1]),
+        cleanMsg: correspondencia[2] || mensagem,
       }
     : {
-        status: typeof i?.status == 'number' ? i.status : typeof i?.code == 'number' ? i.code : null,
-        cleanMsg: l || 'Erro desconhecido',
+        status:
+          typeof erro?.status == 'number' ? erro.status : typeof erro?.code == 'number' ? erro.code : null,
+        cleanMsg: mensagem || 'Erro desconhecido',
       };
 }
-
-export function getErrorMessage(i, l = 'Erro desconhecido') {
-  const f = String(i?.message || '');
-  const h = f.match(/^\[(\d{3})\]\s*(.*)$/);
-  return h ? h[2] || f : f || l;
+export function getErrorMessage(erro, mensagemPadrao = 'Erro desconhecido') {
+  const mensagem = String(erro?.message || '');
+  const correspondencia = mensagem.match(/^\[(\d{3})\]\s*(.*)$/);
+  return correspondencia ? correspondencia[2] || mensagem : mensagem || mensagemPadrao;
 }

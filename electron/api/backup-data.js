@@ -11,7 +11,8 @@ const ALL_TABLES = [
   'despesas_categorias', 'despesas',
   'configuracoes', 'formas_pagamento',
   'trocas', 'historico_precos', 'log_acoes', 'abertura_caixa',
-  'fiado_pagamentos', 'notas_fiscais'
+  'fiado_pagamentos', 'notas_fiscais',
+  'venda_pagamentos', 'caixa_movimentos'
 ];
 
 const hashPayload = (data) => {

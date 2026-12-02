@@ -1,37 +1,44 @@
-export function normalize(i) {
-  return String(i || '')
+export function normalize(texto) {
+  return String(texto || '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 }
-
-function levenshtein(i, l) {
-  if (i === l) return 0;
-  if (!i.length) return l.length;
-  if (!l.length) return i.length;
-  const f = new Array(l.length + 1);
-  const h = new Array(l.length + 1);
-  for (let y = 0; y <= l.length; y++) f[y] = y;
-  for (let y = 1; y <= i.length; y++) {
-    h[0] = y;
-    for (let p = 1; p <= l.length; p++) {
-      const j = i[y - 1] === l[p - 1] ? 0 : 1;
-      h[p] = Math.min(f[p] + 1, h[p - 1] + 1, f[p - 1] + j);
+function levenshtein(origem, destino) {
+  if (origem === destino) return 0;
+  if (!origem.length) return destino.length;
+  if (!destino.length) return origem.length;
+  const linhaAnterior = new Array(destino.length + 1);
+  const linhaAtual = new Array(destino.length + 1);
+  for (let col = 0; col <= destino.length; col++) linhaAnterior[col] = col;
+  for (let lin = 1; lin <= origem.length; lin++) {
+    linhaAtual[0] = lin;
+    for (let col = 1; col <= destino.length; col++) {
+      const custo = origem[lin - 1] === destino[col - 1] ? 0 : 1;
+      linhaAtual[col] = Math.min(
+        linhaAnterior[col] + 1,
+        linhaAtual[col - 1] + 1,
+        linhaAnterior[col - 1] + custo,
+      );
     }
-    for (let p = 0; p <= l.length; p++) f[p] = h[p];
+    for (let col = 0; col <= destino.length; col++) linhaAnterior[col] = linhaAtual[col];
   }
-  return f[l.length];
+  return linhaAnterior[destino.length];
 }
-
-export function fuzzyMatch(i, l, f = null) {
-  if (!l) return true;
-  const h = normalize(i);
-  const y = normalize(l);
-  if (h.includes(y)) return true;
-  const p = h.split(/\s+/);
-  const j = f ?? (y.length <= 4 ? 1 : y.length <= 7 ? 2 : 3);
-  for (const g of p)
-    if (levenshtein(g, y) <= j || (g.length >= y.length && levenshtein(g.slice(0, y.length), y) <= j))
+export function fuzzyMatch(textoOriginal, busca, tolerancia = null) {
+  if (!busca) return true;
+  const textoNormalizado = normalize(textoOriginal);
+  const buscaNormalizada = normalize(busca);
+  if (textoNormalizado.includes(buscaNormalizada)) return true;
+  const palavras = textoNormalizado.split(/\s+/);
+  const toleranciaFinal =
+    tolerancia ?? (buscaNormalizada.length <= 4 ? 1 : buscaNormalizada.length <= 7 ? 2 : 3);
+  for (const palavra of palavras)
+    if (
+      levenshtein(palavra, buscaNormalizada) <= toleranciaFinal ||
+      (palavra.length >= buscaNormalizada.length &&
+        levenshtein(palavra.slice(0, buscaNormalizada.length), buscaNormalizada) <= toleranciaFinal)
+    )
       return true;
   return false;
 }

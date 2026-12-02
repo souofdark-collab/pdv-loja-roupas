@@ -1,7 +1,7 @@
 export function getStoredUser() {
   try {
-    const i = localStorage.getItem('pdv_user');
-    return i ? JSON.parse(i) : null;
+    const usuarioJson = localStorage.getItem('pdv_user');
+    return usuarioJson ? JSON.parse(usuarioJson) : null;
   } catch {
     return null;
   }

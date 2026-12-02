@@ -85,7 +85,7 @@ function buildDestinatario(cliente) {
 // rejeita NFC-e cuja `dhEmi` está atrasada além de uma janela curta (~5 min).
 // Cenário do bug: venda criada às 10:00, lojista emite nota 10:10 → SEFAZ
 // rejeita "Data-Hora de emissao atrasada".
-function buildPayload({ venda, itens, produtos, cliente, configs }) {
+function buildPayload({ venda, itens, produtos, cliente, configs, pagamentos = [] }) {
   const descontoTotal = round2(Number(venda.desconto || 0));
   const descontosPorItem = distribuirDescontos(itens, descontoTotal);
 
@@ -102,6 +102,26 @@ function buildPayload({ venda, itens, produtos, cliente, configs }) {
   const valor_produtos = round2(items.reduce((acc, i) => acc + i.valor_bruto, 0));
   const valor_desconto = round2(items.reduce((acc, i) => acc + (i.valor_desconto || 0), 0));
   const valor_total = round2(valor_produtos - valor_desconto);
+
+  // Pagamento misto: uma entrada por forma. Os valores são ajustados para
+  // somar exatamente o total da NOTA (que não inclui frete); o último absorve
+  // a diferença de centavos.
+  let formasDaNota;
+  if (pagamentos.length > 1) {
+    const soma = pagamentos.reduce((acc, p) => acc + Number(p.valor || 0), 0);
+    let acumulado = 0;
+    formasDaNota = pagamentos.map((p, idx) => {
+      const valor = idx === pagamentos.length - 1
+        ? round2(valor_total - acumulado)
+        : round2(soma > 0 ? Number(p.valor) * valor_total / soma : 0);
+      acumulado = round2(acumulado + valor);
+      return buildFormaPagamento({ forma_pagamento: p.forma_pagamento, valor_total: valor, parcelas: p.parcelas });
+    });
+  } else {
+    formasDaNota = [
+      buildFormaPagamento({ forma_pagamento: venda.forma_pagamento, valor_total, parcelas: venda.parcelas })
+    ];
+  }
 
   const payload = {
     natureza_operacao: 'Venda',
@@ -127,13 +147,7 @@ function buildPayload({ venda, itens, produtos, cliente, configs }) {
     serie: Number(configs.nfce_serie || 1),
 
     items,
-    formas_pagamento: [
-      buildFormaPagamento({
-        forma_pagamento: venda.forma_pagamento,
-        valor_total,
-        parcelas: venda.parcelas
-      })
-    ],
+    formas_pagamento: formasDaNota,
 
     valor_produtos,
     valor_desconto,

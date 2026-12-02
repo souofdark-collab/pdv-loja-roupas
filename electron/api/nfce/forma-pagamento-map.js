@@ -38,10 +38,12 @@ function codigoSefaz(formaPagamento) {
   if (!n) return '99';
   if (n.includes('dinheiro')) return codigos.dinheiro;
   if (n.includes('pix')) return codigos.pix;
-  if (n.includes('credito') && n.includes('cartao')) return codigos.cartao_credito;
-  if (n.includes('debito') && n.includes('cartao')) return codigos.cartao_debito;
   if (n.includes('cheque')) return codigos.cheque;
+  // Crediário da loja vem ANTES do teste genérico de "credito".
   if (n.includes('fiado') || n.includes('crediario') || n.includes('creditoloja')) return codigos.fiado;
+  // "Cartão Crédito", "Crédito/LINK", "Crédito/ELO", "credito"... tudo cartão de crédito.
+  if (n.includes('credito')) return codigos.cartao_credito;
+  if (n.includes('debito')) return codigos.cartao_debito;
   if (n.includes('boleto')) return codigos.boleto;
   if (n.includes('transferencia')) return codigos.transferencia;
   if (n.includes('valealimenta')) return codigos.vale_alimentacao;

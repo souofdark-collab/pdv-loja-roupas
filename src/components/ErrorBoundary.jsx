@@ -1,8 +1,7 @@
 import { Component } from 'react';
-
 export default class ErrorBoundary extends Component {
-  constructor(f) {
-    super(f);
+  constructor(props) {
+    super(props);
     this.reset = () => {
       this.setState({
         error: null,
@@ -18,15 +17,15 @@ export default class ErrorBoundary extends Component {
       info: null,
     };
   }
-  static getDerivedStateFromError(f) {
+  static getDerivedStateFromError(erro) {
     return {
-      error: f,
+      error: erro,
     };
   }
-  componentDidCatch(f, h) {
-    console.error('[ErrorBoundary]', f, h);
+  componentDidCatch(erro, info) {
+    console.error('[ErrorBoundary]', erro, info);
     this.setState({
-      info: h,
+      info,
     });
   }
   render() {

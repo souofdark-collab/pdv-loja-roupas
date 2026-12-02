@@ -1,39 +1,38 @@
 import { useEffect, useState } from 'react';
 import { getErrorMessage } from '../utils/errors';
-
 export default function Dashboard({ onOpenModal }) {
-  const [l, f] = useState(null);
-  const [h, y] = useState(true);
-  const [p, j] = useState(null);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [erro, setErro] = useState(null);
   if (
     (useEffect(() => {
-      let m = false;
-      const a = () => {
+      let cancelado = false;
+      const carregarDados = () => {
         window.api
           .get('/api/relatorios/dashboard')
-          .then((d) => {
-            if (!m) {
-              f(d);
-              j(null);
-              y(false);
+          .then((res) => {
+            if (!cancelado) {
+              setData(res);
+              setErro(null);
+              setLoading(false);
             }
           })
-          .catch((d) => {
-            if (!m) {
-              j(getErrorMessage(d));
-              y(false);
+          .catch((err) => {
+            if (!cancelado) {
+              setErro(getErrorMessage(err));
+              setLoading(false);
             }
           });
       };
-      a();
-      const s = () => a();
-      window.addEventListener('pdv:venda-finalizada', s);
+      carregarDados();
+      const handleVendaFinalizada = () => carregarDados();
+      window.addEventListener('pdv:venda-finalizada', handleVendaFinalizada);
       return () => {
-        m = true;
-        window.removeEventListener('pdv:venda-finalizada', s);
+        cancelado = true;
+        window.removeEventListener('pdv:venda-finalizada', handleVendaFinalizada);
       };
     }, []),
-    h)
+    loading)
   )
     return (
       <p
@@ -44,17 +43,17 @@ export default function Dashboard({ onOpenModal }) {
         Carregando...
       </p>
     );
-  if (p)
+  if (erro)
     return (
       <p
         style={{
           color: 'var(--danger)',
         }}
       >
-        Erro ao carregar dados: {p}
+        Erro ao carregar dados: {erro}
       </p>
     );
-  if (!l)
+  if (!data)
     return (
       <p
         style={{
@@ -64,7 +63,7 @@ export default function Dashboard({ onOpenModal }) {
         Erro ao carregar dados
       </p>
     );
-  const g = (m) => `R$ ${Number(m).toFixed(2)}`;
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
   return (
     <div>
       <h1
@@ -74,6 +73,21 @@ export default function Dashboard({ onOpenModal }) {
       >
         Dashboard
       </h1>
+      {data.aviso_backup && (
+        <div
+          style={{
+            marginBottom: 16,
+            padding: '12px 16px',
+            borderRadius: 8,
+            border: '1px solid var(--danger)',
+            background: 'rgba(200,0,0,0.08)',
+            color: 'var(--text-primary)',
+            fontSize: 14,
+          }}
+        >
+          <strong>⚠ Backup:</strong> {data.aviso_backup}
+        </div>
+      )}
       <div
         style={{
           display: 'grid',
@@ -292,7 +306,7 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--accent)',
             }}
           >
-            {l.vendas_hoje.qtd}
+            {data.vendas_hoje.qtd}
           </p>
           <p
             style={{
@@ -300,7 +314,7 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--text-secondary)',
             }}
           >
-            {g(l.vendas_hoje.valor)}
+            {formatCurrency(data.vendas_hoje.valor)}
           </p>
         </div>
         <div className="card">
@@ -319,7 +333,7 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--success)',
             }}
           >
-            {l.vendas_semana.qtd}
+            {data.vendas_semana.qtd}
           </p>
           <p
             style={{
@@ -327,7 +341,7 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--text-secondary)',
             }}
           >
-            {g(l.vendas_semana.valor)}
+            {formatCurrency(data.vendas_semana.valor)}
           </p>
         </div>
         <div className="card">
@@ -346,7 +360,7 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--warning)',
             }}
           >
-            {l.vendas_mes.qtd}
+            {data.vendas_mes.qtd}
           </p>
           <p
             style={{
@@ -354,7 +368,7 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--text-secondary)',
             }}
           >
-            {g(l.vendas_mes.valor)}
+            {formatCurrency(data.vendas_mes.valor)}
           </p>
         </div>
         <div className="card">
@@ -372,7 +386,7 @@ export default function Dashboard({ onOpenModal }) {
               fontWeight: 700,
             }}
           >
-            {g(l.ticket_medio)}
+            {formatCurrency(data.ticket_medio)}
           </p>
         </div>
       </div>
@@ -389,7 +403,7 @@ export default function Dashboard({ onOpenModal }) {
         >
           Vendas - Últimos 7 Dias
         </h3>
-        {l.grafico_7dias && l.grafico_7dias.length > 0 ? (
+        {data.grafico_7dias && data.grafico_7dias.length > 0 ? (
           <div
             style={{
               display: 'flex',
@@ -400,12 +414,12 @@ export default function Dashboard({ onOpenModal }) {
             }}
           >
             {(() => {
-              const m = Math.max(...l.grafico_7dias.map((a) => a.valor), 1);
-              return l.grafico_7dias.map((a, s) => {
-                const d = (a.valor / m) * 140;
+              const maiorValor = Math.max(...data.grafico_7dias.map((dia) => dia.valor), 1);
+              return data.grafico_7dias.map((diaGrafico, idx) => {
+                const alturaBarra = (diaGrafico.valor / maiorValor) * 140;
                 return (
                   <div
-                    key={s}
+                    key={idx}
                     style={{
                       flex: 1,
                       display: 'flex',
@@ -420,13 +434,13 @@ export default function Dashboard({ onOpenModal }) {
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      {a.valor > 0 ? g(a.valor) : '-'}
+                      {diaGrafico.valor > 0 ? formatCurrency(diaGrafico.valor) : '-'}
                     </span>
                     <div
                       style={{
                         width: '100%',
-                        height: Math.max(d, 4),
-                        background: a.valor > 0 ? 'var(--accent)' : 'var(--border)',
+                        height: Math.max(alturaBarra, 4),
+                        background: diaGrafico.valor > 0 ? 'var(--accent)' : 'var(--border)',
                         borderRadius: '4px 4px 0 0',
                         transition: 'height 0.3s',
                         minHeight: 4,
@@ -438,7 +452,7 @@ export default function Dashboard({ onOpenModal }) {
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      {a.qtd}
+                      {diaGrafico.qtd}
                     </span>
                     <span
                       style={{
@@ -447,7 +461,7 @@ export default function Dashboard({ onOpenModal }) {
                         textTransform: 'capitalize',
                       }}
                     >
-                      {a.label}
+                      {diaGrafico.label}
                     </span>
                   </div>
                 );
@@ -467,7 +481,7 @@ export default function Dashboard({ onOpenModal }) {
         )}
       </div>
       {(() => {
-        const a = [
+        const nomeMes = [
           'Janeiro',
           'Fevereiro',
           'Março',
@@ -481,7 +495,7 @@ export default function Dashboard({ onOpenModal }) {
           'Novembro',
           'Dezembro',
         ][new Date().getMonth()];
-        const s = l.aniversariantes_mes || [];
+        const aniversariantes = data.aniversariantes_mes || [];
         return (
           <div
             className="card"
@@ -494,9 +508,9 @@ export default function Dashboard({ onOpenModal }) {
                 marginBottom: 12,
               }}
             >
-              🎂 Aniversariantes de {a}
+              🎂 Aniversariantes de {nomeMes}
             </h3>
-            {s.length === 0 ? (
+            {aniversariantes.length === 0 ? (
               <p
                 style={{
                   color: 'var(--text-secondary)',
@@ -512,9 +526,9 @@ export default function Dashboard({ onOpenModal }) {
                   gap: 8,
                 }}
               >
-                {s.map((d) => (
+                {aniversariantes.map((aniversariante) => (
                   <div
-                    key={d.id}
+                    key={aniversariante.id}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -538,7 +552,7 @@ export default function Dashboard({ onOpenModal }) {
                         fontSize: 14,
                       }}
                     >
-                      {String(d.dia).padStart(2, '0')}
+                      {String(aniversariante.dia).padStart(2, '0')}
                     </div>
                     <div
                       style={{
@@ -555,16 +569,16 @@ export default function Dashboard({ onOpenModal }) {
                           textOverflow: 'ellipsis',
                         }}
                       >
-                        {d.nome}
+                        {aniversariante.nome}
                       </div>
-                      {d.telefone && (
+                      {aniversariante.telefone && (
                         <div
                           style={{
                             fontSize: 12,
                             color: 'var(--text-secondary)',
                           }}
                         >
-                          {d.telefone}
+                          {aniversariante.telefone}
                         </div>
                       )}
                     </div>
@@ -590,7 +604,7 @@ export default function Dashboard({ onOpenModal }) {
           >
             Mais Vendidos (7 dias)
           </h3>
-          {l.top_produtos.length === 0 ? (
+          {data.top_produtos.length === 0 ? (
             <p
               style={{
                 color: 'var(--text-secondary)',
@@ -608,11 +622,11 @@ export default function Dashboard({ onOpenModal }) {
                 </tr>
               </thead>
               <tbody>
-                {l.top_produtos.map((m, a) => (
-                  <tr key={a}>
-                    <td>{m.nome}</td>
-                    <td>{m.qtd_vendida}</td>
-                    <td>{g(m.total)}</td>
+                {data.top_produtos.map((produto, idx) => (
+                  <tr key={idx}>
+                    <td>{produto.nome}</td>
+                    <td>{produto.qtd_vendida}</td>
+                    <td>{formatCurrency(produto.total)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -620,7 +634,7 @@ export default function Dashboard({ onOpenModal }) {
           )}
         </div>
       </div>
-      {l.estoque_baixo.length > 0 && (
+      {data.estoque_baixo.length > 0 && (
         <div
           className="card"
           style={{
@@ -635,8 +649,8 @@ export default function Dashboard({ onOpenModal }) {
               color: 'var(--danger)',
             }}
           >
-            ⚠️ Atenção: Estoque Baixo ({l.estoque_baixo.length}{' '}
-            {l.estoque_baixo.length === 1 ? 'item' : 'itens'})
+            ⚠️ Atenção: Estoque Baixo ({data.estoque_baixo.length}{' '}
+            {data.estoque_baixo.length === 1 ? 'item' : 'itens'})
           </h3>
           <p
             style={{
@@ -659,11 +673,11 @@ export default function Dashboard({ onOpenModal }) {
               </tr>
             </thead>
             <tbody>
-              {l.estoque_baixo.map((m, a) => (
+              {data.estoque_baixo.map((item, idx) => (
                 <tr
-                  key={a}
+                  key={idx}
                   style={
-                    m.quantidade === 0
+                    item.quantidade === 0
                       ? {
                           background: 'rgba(220,53,69,0.1)',
                         }
@@ -671,21 +685,23 @@ export default function Dashboard({ onOpenModal }) {
                   }
                 >
                   <td>
-                    <strong>{m.produto_nome}</strong>
+                    <strong>{item.produto_nome}</strong>
                   </td>
-                  <td>{m.tamanho}</td>
-                  <td>{m.cor}</td>
+                  <td>{item.tamanho}</td>
+                  <td>{item.cor}</td>
                   <td>
-                    <span className={`badge ${(m.quantidade === 0, 'badge-danger')}`}>{m.quantidade}</span>
+                    <span className={`badge ${(item.quantidade === 0, 'badge-danger')}`}>
+                      {item.quantidade}
+                    </span>
                   </td>
-                  <td>{m.minimo}</td>
+                  <td>{item.minimo}</td>
                   <td
                     style={{
                       color: 'var(--danger)',
                       fontWeight: 600,
                     }}
                   >
-                    {m.quantidade === 0 ? 'SEM ESTOQUE' : `-${m.minimo - m.quantidade}`}
+                    {item.quantidade === 0 ? 'SEM ESTOQUE' : `-${item.minimo - item.quantidade}`}
                   </td>
                 </tr>
               ))}

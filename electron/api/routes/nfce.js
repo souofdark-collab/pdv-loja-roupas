@@ -1,55 +1,36 @@
-// Rotas NFC-e (Fase 2: emissão e consulta).
-// Cancelamento e reimpressão ficam na Fase 3.
+// Rotas NFC-e: emissão, consulta, sincronização e cancelamento.
 
 const express = require('express');
 const crypto = require('crypto');
 const { validate, EmitirNFCeSchema } = require('../validation');
-const { makeClient, FocusHttpError } = require('../nfce/focus-client');
+const { FocusHttpError } = require('../nfce/focus-client');
+const {
+  mapStatusFocus, loadConfigsObject, buildClient, camposDaResposta, sincronizarNota, cancelarNota
+} = require('../nfce/service');
+const { makeAuthMiddleware } = require('../auth-middleware');
 const { buildPayload } = require('../nfce/build-payload');
 const { validarEmpresaFiscal, validarItens } = require('../nfce/validators');
 
-// Mapping do `status` que a Focus devolve para o `status` que persistimos em
-// notas_fiscais. Tudo que não bate em nada conhecido cai em 'erro' para o
-// usuário ver e tomar ação manual.
-function mapStatusFocus(s) {
-  const v = String(s || '').toLowerCase();
-  if (v === 'autorizado') return 'autorizada';
-  if (v === 'rejeitado') return 'rejeitada';
-  if (v === 'denegado') return 'denegada';
-  if (v === 'processando_autorizacao') return 'processando';
-  if (v === 'cancelado') return 'cancelada';
-  return 'erro';
-}
-
-// Lê todas as configurações como objeto chave→valor (desugar do formato
-// configuracoes(chave, valor)).
-function loadConfigsObject(db) {
-  const all = db.select('configuracoes');
-  const obj = {};
-  for (const c of all) obj[c.chave] = c.valor;
-  return obj;
-}
-
-// Carrega cliente Focus a partir das configurações atuais. Throw se faltar
-// token — chamadores devem ter rodado validarEmpresaFiscal antes.
-function buildClient(configs) {
-  const ambiente = String(configs.nfce_ambiente || '2');
-  const token = ambiente === '1'
-    ? configs.nfce_focus_token_prod
-    : configs.nfce_focus_token_homolog;
-  return { client: makeClient({ ambiente, token }), ambiente };
-}
+// Vendas com emissão em andamento neste processo. Evita duas requisições
+// simultâneas (duplo clique) gerarem duas notas para a mesma venda.
+const emissoesEmAndamento = new Set();
 
 module.exports = (db) => {
   const router = express.Router();
+  const { requireManager } = makeAuthMiddleware(db);
 
   // ───────────────────────────────────────────────────────────────────────────
-  // POST /api/nfce/emitir { venda_id, usuario_id }
+  // POST /api/nfce/emitir { venda_id } — o autor é sempre o usuário da sessão.
   // ───────────────────────────────────────────────────────────────────────────
   router.post('/nfce/emitir', validate(EmitirNFCeSchema), async (req, res, next) => {
+    const { venda_id } = req.body;
+    // Autor vem da sessão; o body só vale em testes sem login.
+    const usuario_id = (req.user && req.user.id) || req.body.usuario_id || null;
+    if (emissoesEmAndamento.has(venda_id)) {
+      return res.status(409).json({ error: 'Já existe uma emissão em andamento para esta venda. Aguarde.' });
+    }
+    emissoesEmAndamento.add(venda_id);
     try {
-      const { venda_id, usuario_id } = req.body;
-
       const venda = db.findOne('vendas', { id: venda_id });
       if (!venda) return res.status(404).json({ error: 'Venda não encontrada' });
       if (venda.status === 'cancelada') {
@@ -64,6 +45,38 @@ module.exports = (db) => {
       }
 
       const configs = loadConfigsObject(db);
+
+      // Tentativas anteriores com resultado desconhecido (queda de rede depois
+      // do envio): a SEFAZ pode ter autorizado. Consulta a Focus antes de
+      // gerar outra nota para a mesma venda.
+      const pendentes = existentes.filter(n => n.ref_externa && (
+        n.status === 'processando' || (n.status === 'erro' && (!n.resposta_focus || n.resposta_focus === '{}'))
+      ));
+      for (const pendente of pendentes) {
+        try {
+          const atual = await sincronizarNota(db, pendente, configs);
+          if (atual.status === 'autorizada') {
+            return res.json({ ...atual, alreadyAuthorized: true });
+          }
+          if (atual.status === 'processando') {
+            return res.status(409).json({ error: 'A tentativa anterior ainda está em processamento na SEFAZ. Aguarde alguns segundos e tente de novo.' });
+          }
+        } catch (err) {
+          if (err instanceof FocusHttpError && err.status === 404) {
+            // A Focus nunca recebeu essa referência — seguro emitir de novo.
+            db.update('notas_fiscais', pendente.id, {
+              status: 'erro',
+              resposta_focus: JSON.stringify({ erro: 'nao_encontrada_na_focus' }),
+              motivo_rejeicao: pendente.motivo_rejeicao || 'Envio não chegou à Focus NFe'
+            });
+            continue;
+          }
+          return res.status(502).json({
+            error: 'Não foi possível confirmar a tentativa anterior de emissão (sem comunicação com a Focus NFe). Para não duplicar a nota, tente novamente quando a internet voltar.'
+          });
+        }
+      }
+
       const camposFaltando = validarEmpresaFiscal(configs);
       if (camposFaltando.length > 0) {
         return res.status(400).json({
@@ -89,7 +102,8 @@ module.exports = (db) => {
       const cliente = venda.cliente_id ? db.findOne('clientes', { id: venda.cliente_id }) : null;
 
       // Monta payload e cria registro 'processando' antes de chamar a rede.
-      const payload = buildPayload({ venda, itens, produtos, cliente, configs });
+      const pagamentos = db.select('venda_pagamentos', { venda_id });
+      const payload = buildPayload({ venda, itens, produtos, cliente, configs, pagamentos });
       const ref = `pdv-${venda_id}-${crypto.randomUUID().slice(0, 8)}`;
       const ambiente = String(configs.nfce_ambiente || '2');
       const insertResult = db.insert('notas_fiscais', {
@@ -123,7 +137,10 @@ module.exports = (db) => {
           resposta = err.body || { erro: err.message };
           motivo = (err.body && (err.body.mensagem || err.body.erro)) || err.message;
         } else {
-          throw err;
+          // Falha de rede: não sabemos se a Focus recebeu. Fica como 'erro'
+          // com resposta vazia — a próxima tentativa consulta antes de reemitir.
+          resposta = null;
+          motivo = `Falha de comunicação com a Focus NFe: ${err.message}`;
         }
       }
 
@@ -131,15 +148,9 @@ module.exports = (db) => {
       const update = {
         status: novoStatus,
         resposta_focus: JSON.stringify(resposta || {}),
-        motivo_rejeicao: motivo
+        motivo_rejeicao: motivo,
+        ...camposDaResposta(resposta, client)
       };
-      if (resposta && resposta.chave_nfe) update.chave = resposta.chave_nfe;
-      if (resposta && resposta.numero != null) update.numero = Number(resposta.numero) || null;
-      if (resposta && resposta.serie != null) update.serie = Number(resposta.serie) || null;
-      if (resposta && resposta.protocolo_autorizacao) update.protocolo = resposta.protocolo_autorizacao;
-      if (resposta && resposta.qrcode_url) update.qrcode_url = resposta.qrcode_url;
-      if (resposta && resposta.caminho_danfe) update.url_danfce = client.absoluteUrl(resposta.caminho_danfe);
-      if (resposta && resposta.caminho_xml_nota_fiscal) update.url_xml = client.absoluteUrl(resposta.caminho_xml_nota_fiscal);
       if (novoStatus === 'autorizada') {
         update.data_emissao = update.data_emissao || new Date().toISOString();
         update.data_autorizacao = new Date().toISOString();
@@ -170,18 +181,21 @@ module.exports = (db) => {
       res.status(200).json(final);
     } catch (err) {
       next(err);
+    } finally {
+      emissoesEmAndamento.delete(venda_id);
     }
   });
 
   // ───────────────────────────────────────────────────────────────────────────
-  // GET /api/nfce/venda/:venda_id — última nota da venda
+  // GET /api/nfce/venda/:venda_id — nota da venda (a autorizada, se houver;
+  // senão a tentativa mais recente)
   // ───────────────────────────────────────────────────────────────────────────
   router.get('/nfce/venda/:venda_id', (req, res) => {
     const venda_id = Number(req.params.venda_id);
     const notas = db.select('notas_fiscais', { venda_id })
       .sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em));
     if (notas.length === 0) return res.status(404).json({ error: 'Sem nota emitida para esta venda' });
-    res.json(notas[0]);
+    res.json(notas.find(n => n.status === 'autorizada') || notas[0]);
   });
 
   // ───────────────────────────────────────────────────────────────────────────
@@ -197,29 +211,34 @@ module.exports = (db) => {
         return res.status(400).json({ error: `Nota em status ${nota.status} não precisa sincronizar` });
       }
 
-      const configs = loadConfigsObject(db);
-      const { client } = buildClient(configs);
-      const resposta = await client.consultar(nota.ref_externa);
-      const novoStatus = mapStatusFocus(resposta.status);
-
-      const update = { status: novoStatus, resposta_focus: JSON.stringify(resposta) };
-      if (resposta.chave_nfe) update.chave = resposta.chave_nfe;
-      if (resposta.numero != null) update.numero = Number(resposta.numero) || null;
-      if (resposta.serie != null) update.serie = Number(resposta.serie) || null;
-      if (resposta.protocolo_autorizacao) update.protocolo = resposta.protocolo_autorizacao;
-      if (resposta.qrcode_url) update.qrcode_url = resposta.qrcode_url;
-      if (resposta.caminho_danfe) update.url_danfce = client.absoluteUrl(resposta.caminho_danfe);
-      if (resposta.caminho_xml_nota_fiscal) update.url_xml = client.absoluteUrl(resposta.caminho_xml_nota_fiscal);
-      if (novoStatus === 'autorizada' && !nota.data_autorizacao) {
-        update.data_autorizacao = new Date().toISOString();
-      }
-      db.update('notas_fiscais', id, update);
-
-      res.json(db.findOne('notas_fiscais', { id }));
+      res.json(await sincronizarNota(db, nota, loadConfigsObject(db)));
     } catch (err) {
       if (err instanceof FocusHttpError) {
         return res.status(502).json({ error: err.message, body: err.body });
       }
+      next(err);
+    }
+  });
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // POST /api/nfce/:id/cancelar { justificativa } — cancela a nota na SEFAZ
+  // (prazo legal: 30 minutos após a autorização). Só gerente/admin.
+  // ───────────────────────────────────────────────────────────────────────────
+  router.post('/nfce/:id/cancelar', requireManager, async (req, res, next) => {
+    try {
+      const nota = db.findOne('notas_fiscais', { id: Number(req.params.id) });
+      if (!nota) return res.status(404).json({ error: 'Nota não encontrada' });
+      if (nota.status !== 'autorizada') {
+        return res.status(400).json({ error: `Nota em status ${nota.status} não pode ser cancelada` });
+      }
+      const justificativa = String((req.body && req.body.justificativa) || '').trim();
+      if (justificativa.length < 15) {
+        return res.status(400).json({ error: 'Informe uma justificativa com pelo menos 15 caracteres (exigência da SEFAZ)' });
+      }
+      const r = await cancelarNota(db, nota, justificativa, req.user);
+      if (!r.ok) return res.status(502).json({ error: `A SEFAZ não cancelou a nota: ${r.error}` });
+      res.json(r.nota);
+    } catch (err) {
       next(err);
     }
   });

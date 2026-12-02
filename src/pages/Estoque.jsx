@@ -7,9 +7,7 @@ import { fuzzyMatch } from '../utils/fuzzySearch';
 import { exportPDF } from '../utils/pdfExport';
 import { getStoredUser } from '../utils/session';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 const TAMANHOS_ESTOQUE = ['PP', 'P', 'M', 'G', 'GG', 'XG', 'XXG', '36', '38', '40', '42', '44', '46'];
-
 const DEFAULT_ETIQUETA_CONFIG = {
   largura: 50,
   altura: 30,
@@ -19,79 +17,94 @@ const DEFAULT_ETIQUETA_CONFIG = {
   colunas: 1,
   gapColuna: 0,
 };
-
-const parseEtiquetaConfig = (i = {}) => {
+const parseEtiquetaConfig = (configuracoes = {}) => {
   try {
-    const l = JSON.parse(i.etiqueta_config || '{}');
-    const f = (h, y) => {
-      const p = Number(h);
-      return Number.isFinite(p) ? p : y;
+    const configSalva = JSON.parse(configuracoes.etiqueta_config || '{}');
+    const numeroOuPadrao = (valor, padrao) => {
+      const numero = Number(valor);
+      return Number.isFinite(numero) ? numero : padrao;
     };
     return {
-      largura: f(l.largura, DEFAULT_ETIQUETA_CONFIG.largura),
-      altura: f(l.altura, DEFAULT_ETIQUETA_CONFIG.altura),
-      margem: f(l.margem, DEFAULT_ETIQUETA_CONFIG.margem),
-      barcodeAltura: f(l.barcodeAltura, DEFAULT_ETIQUETA_CONFIG.barcodeAltura),
-      modelo: l.modelo || DEFAULT_ETIQUETA_CONFIG.modelo,
-      colunas: Math.max(1, Math.min(6, Math.round(f(l.colunas, DEFAULT_ETIQUETA_CONFIG.colunas)))),
-      gapColuna: Math.max(0, f(l.gapColuna, DEFAULT_ETIQUETA_CONFIG.gapColuna)),
+      largura: numeroOuPadrao(configSalva.largura, DEFAULT_ETIQUETA_CONFIG.largura),
+      altura: numeroOuPadrao(configSalva.altura, DEFAULT_ETIQUETA_CONFIG.altura),
+      margem: numeroOuPadrao(configSalva.margem, DEFAULT_ETIQUETA_CONFIG.margem),
+      barcodeAltura: numeroOuPadrao(configSalva.barcodeAltura, DEFAULT_ETIQUETA_CONFIG.barcodeAltura),
+      modelo: configSalva.modelo || DEFAULT_ETIQUETA_CONFIG.modelo,
+      colunas: Math.max(
+        1,
+        Math.min(6, Math.round(numeroOuPadrao(configSalva.colunas, DEFAULT_ETIQUETA_CONFIG.colunas))),
+      ),
+      gapColuna: Math.max(0, numeroOuPadrao(configSalva.gapColuna, DEFAULT_ETIQUETA_CONFIG.gapColuna)),
     };
   } catch {
     return DEFAULT_ETIQUETA_CONFIG;
   }
 };
-
-const fixSvgViewBox = (i, l) => {
-  const f = parseFloat(i.getAttribute('width')) || 100;
-  const h = parseFloat(i.getAttribute('height')) || l;
-  i.setAttribute('viewBox', `0 0 ${f} ${h}`);
+const fixSvgViewBox = (svg, alturaPadrao) => {
+  const largura = parseFloat(svg.getAttribute('width')) || 100;
+  const altura = parseFloat(svg.getAttribute('height')) || alturaPadrao;
+  svg.setAttribute('viewBox', `0 0 ${largura} ${altura}`);
 };
-
-const barcodeSvg = (i, l) => {
-  if (!i) return '';
-  const f = Math.max(24, Math.round(Number(l || 10) * 3.4));
-  const h = {
+const barcodeSvg = (codigo, alturaBarcode) => {
+  if (!codigo) return '';
+  const alturaPx = Math.max(24, Math.round(Number(alturaBarcode || 10) * 3.4));
+  const opcoesBarcode = {
     width: 1.25,
-    height: f,
+    height: alturaPx,
     displayValue: false,
     margin: 0,
   };
   try {
-    const y = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    JsBarcode(y, i, {
-      ...h,
-      format: /^\d{13}$/.test(i) ? 'EAN13' : 'CODE128',
+    const svgElemento = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    JsBarcode(svgElemento, codigo, {
+      ...opcoesBarcode,
+      format: /^\d{13}$/.test(codigo) ? 'EAN13' : 'CODE128',
     });
-    fixSvgViewBox(y, f);
-    return y.outerHTML;
+    fixSvgViewBox(svgElemento, alturaPx);
+    return svgElemento.outerHTML;
   } catch {
     try {
-      const y = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-      JsBarcode(y, i, {
-        ...h,
+      const svgAlternativo = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      JsBarcode(svgAlternativo, codigo, {
+        ...opcoesBarcode,
         format: 'CODE128',
       });
-      fixSvgViewBox(y, f);
-      return y.outerHTML;
+      fixSvgViewBox(svgAlternativo, alturaPx);
+      return svgAlternativo.outerHTML;
     } catch {
       return '';
     }
   }
 };
-
-function formatPrecoEtiqueta(i) {
-  const l = Number(i) || 0;
-  return l <= 0 ? '' : 'R$ ' + l.toFixed(2).replace('.', ',');
+function formatPrecoEtiqueta(preco) {
+  const valorNumerico = Number(preco) || 0;
+  return valorNumerico <= 0 ? '' : 'R$ ' + valorNumerico.toFixed(2).replace('.', ',');
 }
-
+const MODELO_ETIQUETA_LABELS = {
+  completo: 'Completa',
+  sem_preco: 'Sem preço',
+  so_cartao: 'Só preço cartão',
+};
+function precosEtiqueta(produto, modelo) {
+  if (modelo === 'sem_preco') return [];
+  const precoVenda = formatPrecoEtiqueta(produto?.preco_venda);
+  if (modelo === 'so_cartao') return precoVenda ? [precoVenda] : [];
+  const precoAv = formatPrecoEtiqueta(produto?.preco_av);
+  const precos = [];
+  if (precoAv) {
+    precos.push(`${precoAv} AV`);
+  }
+  if (precoVenda) {
+    precos.push(`${precoVenda} C`);
+  }
+  return precos;
+}
 function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
-  const [p, j] = useState(1);
-  const g = item.produto_nome || produto?.nome || '';
-  const m = formatPrecoEtiqueta(produto?.preco_av);
-  const a = formatPrecoEtiqueta(produto?.preco_venda);
-  const s = item.codigo_barras || '';
-  const d = config.modelo !== 'sem_preco';
-  const u = barcodeSvg(s, config.barcodeAltura);
+  const [quantidade, setQuantidade] = useState(1);
+  const nomeProduto = item.produto_nome || produto?.nome || '';
+  const precos = precosEtiqueta(produto, config.modelo);
+  const codigoBarras = item.codigo_barras || '';
+  const barcodeHtml = barcodeSvg(codigoBarras, config.barcodeAltura);
   return (
     <div>
       <div
@@ -127,7 +140,7 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
               overflow: 'hidden',
             }}
           >
-            {g}
+            {nomeProduto}
           </div>
           <div
             style={{
@@ -153,7 +166,7 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
               overflow: 'hidden',
             }}
             dangerouslySetInnerHTML={{
-              __html: u,
+              __html: barcodeHtml,
             }}
           />
           <div
@@ -167,9 +180,9 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
               textOverflow: 'ellipsis',
             }}
           >
-            {s}
+            {codigoBarras}
           </div>
-          {d && (
+          {precos.length > 0 && (
             <div
               style={{
                 width: '100%',
@@ -182,18 +195,21 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
                 textOverflow: 'ellipsis',
               }}
             >
-              {m && <span>{m} AV</span>}
-              {m && a && (
-                <span
-                  style={{
-                    margin: '0 4px',
-                    fontWeight: 400,
-                  }}
-                >
-                  |
+              {precos.map((preco, idx) => (
+                <span key={preco}>
+                  {idx > 0 && (
+                    <span
+                      style={{
+                        margin: '0 4px',
+                        fontWeight: 400,
+                      }}
+                    >
+                      |
+                    </span>
+                  )}
+                  {preco}
                 </span>
-              )}
-              {a && <span>{a} C</span>}
+              ))}
             </div>
           )}
         </div>
@@ -204,8 +220,8 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
               type="number"
               min="1"
               max="999"
-              value={p}
-              onChange={(v) => j(Math.max(1, Number(v.target.value) || 1))}
+              value={quantidade}
+              onChange={(evt) => setQuantidade(Math.max(1, Number(evt.target.value) || 1))}
             />
           </div>
           <div
@@ -216,7 +232,7 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
             }}
           >
             {config.largura}mm x {config.altura}mm ·{' '}
-            {config.modelo === 'sem_preco' ? 'Sem preço' : 'Completa'}
+            {MODELO_ETIQUETA_LABELS[config.modelo] || MODELO_ETIQUETA_LABELS.completo}
           </div>
         </div>
       </div>
@@ -231,128 +247,132 @@ function EtiquetaPreviewModal({ item, produto, config, onPrint, onClose }) {
         <button className="btn-secondary" onClick={onClose}>
           Cancelar
         </button>
-        <button className="btn-primary" onClick={() => onPrint(p)}>
+        <button className="btn-primary" onClick={() => onPrint(quantidade)}>
           Imprimir
         </button>
       </div>
     </div>
   );
 }
-
 export default function Estoque() {
-  const i = getStoredUser()?.cargo === 'vendedor';
-  const [l, f] = useState([]);
-  const [h, y] = useState([]);
-  const [p, j] = useState([]);
-  const [g, m] = useState('');
-  const [a, s] = useState(TAMANHOS_ESTOQUE);
-  const [d, u] = useState(false);
-  const [v, w] = useState(null);
-  const [_, P] = useState({
+  const isVendedor = getStoredUser()?.cargo === 'vendedor';
+  const [estoque, setEstoque] = useState([]);
+  const [produtos, setProdutos] = useState([]);
+  const [categorias, setCategorias] = useState([]);
+  const [filtroCategoria, setFiltroCategoria] = useState('');
+  const [tamanhos, setTamanhos] = useState(TAMANHOS_ESTOQUE);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
     produto_id: '',
     tamanho: 'M',
     cor: '',
     quantidade: '',
     minimo: '5',
   });
-  const [k, A] = useState(false);
-  const [$, ee] = useState({
+  const [showMovForm, setShowMovForm] = useState(false);
+  const [movForm, setMovForm] = useState({
     estoque_id: '',
     tipo: 'entrada',
     quantidade: '',
     motivo: '',
   });
-  const [J, z] = useState('');
-  const [T, q] = useState(false);
-  const [S, E] = useState('');
-  const [I, G] = useState('');
-  const [te, oe] = useState(DEFAULT_ETIQUETA_CONFIG);
-  const [X, fe] = useState('');
-  const [ie, K] = useState(false);
-  const [V, ce] = useState('');
-  const [L, ae] = useState('fixa');
-  const [de, Se] = useState(1);
-  const [N, W] = useState('categoria');
-  const [be, ge] = useState({});
-  const [ke, Te] = useState('editavel');
-  const Z = useRef(null);
+  const [search, setSearch] = useState('');
+  const [scanMode, setScanMode] = useState(false);
+  const [scanInput, setScanInput] = useState('');
+  const [scanError, setScanError] = useState('');
+  const [etiquetaConfig, setEtiquetaConfig] = useState(DEFAULT_ETIQUETA_CONFIG);
+  const [impressoraEtiquetas, setImpressoraEtiquetas] = useState('');
+  const [modalLoteAberto, setModalLoteAberto] = useState(false);
+  const [categoriaLote, setCategoriaLote] = useState('');
+  const [modoQtdCategoria, setModoQtdCategoria] = useState('fixa');
+  const [qtdFixa, setQtdFixa] = useState(1);
+  const [modoLote, setModoLote] = useState('categoria');
+  const [selecaoLote, setSelecaoLote] = useState({});
+  const [modoQtdSelecao, setModoQtdSelecao] = useState('editavel');
+  const scanRef = useRef(null);
   useEffect(() => {
-    Oe();
+    loadData();
   }, []);
   useEffect(() => {
-    if (T) {
-      E('');
-      G('');
+    if (scanMode) {
+      setScanInput('');
+      setScanError('');
       setTimeout(() => {
-        return Z.current?.focus();
+        return scanRef.current?.focus();
       }, 50);
     }
-  }, [T]);
+  }, [scanMode]);
   useEffect(() => {
-    if (!T) return;
-    const De = setInterval(() => {
-      var Me;
-      if (document.activeElement !== Z.current && !d && !k) {
-        if (!((Me = Z.current) == null)) {
-          Me.focus();
+    if (!scanMode) return;
+    const intervalo = setInterval(() => {
+      var inputAtual;
+      // Não rouba o foco de quem está digitando em outro campo nem de um modal aberto.
+      const ativo = document.activeElement;
+      const digitando = ativo && ['INPUT', 'SELECT', 'TEXTAREA'].includes(ativo.tagName);
+      if (ativo !== scanRef.current && !digitando && !showForm && !showMovForm && !modalLoteAberto) {
+        if (!((inputAtual = scanRef.current) == null)) {
+          inputAtual.focus();
         }
       }
     }, 500);
-    return () => clearInterval(De);
-  }, [T, d, k]);
-  const se = (re) => {
-    re.preventDefault();
-    const De = S.trim();
-    if (!De) return;
-    const Me = l.find((Ge) => Ge.codigo_barras === De);
-    if (Me) {
-      E('');
-      G('');
-      Ae(Me);
+    return () => clearInterval(intervalo);
+  }, [scanMode, showForm, showMovForm]);
+  const handleScanSubmit = (evt) => {
+    evt.preventDefault();
+    const codigo = scanInput.trim();
+    if (!codigo) return;
+    const itemEncontrado = estoque.find((itemEstoque) => itemEstoque.codigo_barras === codigo);
+    if (itemEncontrado) {
+      setScanInput('');
+      setScanError('');
+      handleOpenForm(itemEncontrado);
     } else {
-      G(`Código não encontrado: "${De}"`);
-      E('');
+      setScanError(`Código não encontrado: "${codigo}"`);
+      setScanInput('');
       setTimeout(() => {
-        return Z.current?.focus();
+        return scanRef.current?.focus();
       }, 50);
     }
   };
-  const Oe = () => {
-    window.api.get('/api/estoque').then(f);
-    window.api.get('/api/produtos').then(y);
+  const loadData = () => {
+    window.api.get('/api/estoque').then(setEstoque);
+    window.api.get('/api/produtos').then(setProdutos);
     window.api
       .get('/api/categorias')
-      .then(j)
+      .then(setCategorias)
       .catch(() => {});
     window.api
       .get('/api/configuracoes')
-      .then((re) => {
+      .then((configuracoes) => {
         if (
-          (oe(parseEtiquetaConfig(re)), fe((re && re.impressora_etiquetas) || ''), re && re.tamanhos_estoque)
+          (setEtiquetaConfig(parseEtiquetaConfig(configuracoes)),
+          setImpressoraEtiquetas((configuracoes && configuracoes.impressora_etiquetas) || ''),
+          configuracoes && configuracoes.tamanhos_estoque)
         )
           try {
-            const De = JSON.parse(re.tamanhos_estoque);
-            if (Array.isArray(De) && De.length > 0) {
-              s(De);
+            const tamanhosSalvos = JSON.parse(configuracoes.tamanhos_estoque);
+            if (Array.isArray(tamanhosSalvos) && tamanhosSalvos.length > 0) {
+              setTamanhos(tamanhosSalvos);
             }
           } catch {}
       })
       .catch(() => {});
   };
-  const Ae = (re = null) => {
-    if (re) {
-      w(re.id);
-      P({
-        produto_id: re.produto_id,
-        tamanho: re.tamanho || '',
-        cor: re.cor || '',
-        quantidade: re.quantidade,
-        minimo: re.minimo,
-        codigo_barras: re.codigo_barras || '',
+  const handleOpenForm = (item = null) => {
+    if (item) {
+      setEditingId(item.id);
+      setForm({
+        produto_id: item.produto_id,
+        tamanho: item.tamanho || '',
+        cor: item.cor || '',
+        quantidade: item.quantidade,
+        minimo: item.minimo,
+        codigo_barras: item.codigo_barras || '',
       });
     } else {
-      w(null);
-      P({
+      setEditingId(null);
+      setForm({
         produto_id: '',
         tamanho: 'M',
         cor: '',
@@ -361,34 +381,34 @@ export default function Estoque() {
         codigo_barras: '',
       });
     }
-    u(true);
+    setShowForm(true);
   };
   const { askConfirm, showAlert, setModal, close, withLoading, modalEl } = useModal();
-  useEscapeKey(d, () => {
-    u(false);
-    w(null);
+  useEscapeKey(showForm, () => {
+    setShowForm(false);
+    setEditingId(null);
   });
-  useEscapeKey(k, () => we());
-  useEscapeKey(ie, () => K(false));
-  const je = async (re) => {
-    re.preventDefault();
+  useEscapeKey(showMovForm, () => fecharMovimentacao());
+  useEscapeKey(modalLoteAberto, () => setModalLoteAberto(false));
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
     try {
       await withLoading('Salvando item de estoque...', () =>
-        v
-          ? window.api.put(`/api/estoque/${v}`, {
-              quantidade: Number(_.quantidade),
-              minimo: Number(_.minimo),
-              tamanho: _.tamanho,
-              cor: _.cor,
-              codigo_barras: _.codigo_barras,
+        editingId
+          ? window.api.put(`/api/estoque/${editingId}`, {
+              quantidade: Number(form.quantidade),
+              minimo: Number(form.minimo),
+              tamanho: form.tamanho,
+              cor: form.cor,
+              codigo_barras: form.codigo_barras,
             })
           : window.api.post('/api/estoque', {
-              ..._,
-              quantidade: Number(_.quantidade),
-              minimo: Number(_.minimo),
+              ...form,
+              quantidade: Number(form.quantidade),
+              minimo: Number(form.minimo),
             }),
       );
-      P({
+      setForm({
         produto_id: '',
         tamanho: 'M',
         cor: '',
@@ -396,133 +416,127 @@ export default function Estoque() {
         minimo: '5',
         codigo_barras: '',
       });
-      u(false);
-      w(null);
-      Oe();
-    } catch (De) {
-      const Me = getErrorMessage(De);
-      showAlert(Me, {
+      setShowForm(false);
+      setEditingId(null);
+      loadData();
+    } catch (err) {
+      const mensagem = getErrorMessage(err);
+      showAlert(mensagem, {
         title: 'Erro ao salvar',
         danger: true,
       });
     }
   };
-  const B = async (re) => {
-    re.preventDefault();
-    const De = getStoredUser();
+  const handleMov = async (evt) => {
+    evt.preventDefault();
+    const usuario = getStoredUser();
     try {
       await withLoading('Registrando movimentação...', () =>
         window.api.post('/api/estoque/movimentacao', {
-          ...$,
-          quantidade: Number($.quantidade),
-          usuario_id: De?.id,
+          ...movForm,
+          quantidade: Number(movForm.quantidade),
+          usuario_id: usuario?.id,
         }),
       );
-      ee({
+      setMovForm({
         estoque_id: '',
         tipo: 'entrada',
         quantidade: '',
         motivo: '',
       });
-      A(false);
-      Oe();
-    } catch (Me) {
-      const Ge = getErrorMessage(Me);
-      showAlert(Ge, {
+      setShowMovForm(false);
+      loadData();
+    } catch (err) {
+      const mensagem = getErrorMessage(err);
+      showAlert(mensagem, {
         title: 'Erro na movimentação',
         danger: true,
       });
     }
   };
-  const we = () => {
-    ee({
+  const fecharMovimentacao = () => {
+    setMovForm({
       estoque_id: '',
       tipo: 'entrada',
       quantidade: '',
       motivo: '',
     });
-    A(false);
+    setShowMovForm(false);
   };
-  const Fe = async (re) => {
+  const handleDelete = async (id) => {
     askConfirm('Excluir este item do estoque?', async () => {
-      await window.api.delete(`/api/estoque/${re}`);
-      Oe();
+      try {
+        await window.api.delete(`/api/estoque/${id}`);
+        loadData();
+      } catch (err) {
+        showAlert(getErrorMessage(err), {
+          title: 'Não foi possível excluir',
+          danger: true,
+        });
+      }
     });
   };
-  const Ze = (re) => {
-    const De = h.find((Me) => Me.id === re.produto_id);
+  const abrirEtiqueta = (item) => {
+    const produto = produtos.find((prod) => prod.id === item.produto_id);
     setModal({
       title: 'Imprimir etiqueta',
       maxWidth: 720,
       hideDefaultActions: true,
       content: (
         <EtiquetaPreviewModal
-          item={re}
-          produto={De}
-          config={te}
+          item={item}
+          produto={produto}
+          config={etiquetaConfig}
           onClose={close}
-          onPrint={(Me) => {
+          onPrint={(qtdEtiquetas) => {
             close();
-            zt(re, Me);
+            printEtiqueta(item, qtdEtiquetas);
           }}
         />
       ),
     });
   };
-  const dt = (re, De) => {
-    const Me = h.find((Gt) => Gt.id === re.produto_id);
-    const Ge = re.produto_nome || (Me ? Me.nome : '');
-    const et = re.codigo_barras || '';
-    const Qe = formatPrecoEtiqueta(Me?.preco_av);
-    const me = formatPrecoEtiqueta(Me?.preco_venda);
-    const gt = De.modelo !== 'sem_preco';
-    const Ct = barcodeSvg(et, De.barcodeAltura);
-    const jt = escapeHtml(Ge);
-    const Hn = escapeHtml(`${re.tamanho || ''} ${re.cor ? '- ' + re.cor : ''}`.trim());
-    const An = escapeHtml(et);
-    const Ke = escapeHtml(Qe);
-    const rn = escapeHtml(me);
-    let an = '';
-    if (gt) {
-      const Gt = [];
-      if (Ke) {
-        Gt.push(`<span>${Ke} AV</span>`);
-      }
-      if (rn) {
-        Gt.push(`<span>${rn} C</span>`);
-      }
-      if (Gt.length > 0) {
-        an = `<div class="preco">${Gt.join(' <span class="sep">|</span> ')}</div>`;
-      }
-    }
+  const gerarEtiquetaHtml = (item, configEtiqueta) => {
+    const produto = produtos.find((prod) => prod.id === item.produto_id);
+    const nomeProduto = item.produto_nome || (produto ? produto.nome : '');
+    const codigoBarras = item.codigo_barras || '';
+    const precos = precosEtiqueta(produto, configEtiqueta.modelo);
+    const barcodeHtml = barcodeSvg(codigoBarras, configEtiqueta.barcodeAltura);
+    const nomeHtml = escapeHtml(nomeProduto);
+    const variacaoHtml = escapeHtml(`${item.tamanho || ''} ${item.cor ? '- ' + item.cor : ''}`.trim());
+    const codigoHtml = escapeHtml(codigoBarras);
+    const precoHtml =
+      precos.length > 0
+        ? `<div class="preco">${precos.map((preco) => `<span>${escapeHtml(preco)}</span>`).join(' <span class="sep">|</span> ')}</div>`
+        : '';
     return `
       <div class="etiq">
-        <div class="nome">${jt}</div>
-        <div class="variacao">${Hn}</div>
+        <div class="nome">${nomeHtml}</div>
+        <div class="variacao">${variacaoHtml}</div>
         <div class="bc-wrapper">
-          ${Ct}
+          ${barcodeHtml}
         </div>
-        <div class="code">${An}</div>
-        ${an}
+        <div class="code">${codigoHtml}</div>
+        ${precoHtml}
       </div>
     `;
   };
-  const At = async (re, De, Me) => {
-    const Ge = escapeHtml(Me);
-    const et = Math.max(1, Math.round(Number(De.colunas) || 1));
-    const Qe = Math.max(0, Number(De.gapColuna) || 0);
-    const me = De.largura * et + Qe * (et - 1);
-    const gt = De.altura;
-    const Ct = [];
-    for (let Ke = 0; Ke < re.length; Ke += et) {
-      const rn = re.slice(Ke, Ke + et);
-      for (; rn.length < et;) rn.push('<div class="etiq etiq-empty"></div>');
-      Ct.push(`<div class="row">${rn.join('')}</div>`);
+  const imprimirEtiquetas = async (etiquetasHtml, configEtiqueta, titulo) => {
+    const tituloHtml = escapeHtml(titulo);
+    const colunas = Math.max(1, Math.round(Number(configEtiqueta.colunas) || 1));
+    const gapColuna = Math.max(0, Number(configEtiqueta.gapColuna) || 0);
+    const larguraTotal = configEtiqueta.largura * colunas + gapColuna * (colunas - 1);
+    const altura = configEtiqueta.altura;
+    const linhas = [];
+    for (let idx = 0; idx < etiquetasHtml.length; idx += colunas) {
+      const linha = etiquetasHtml.slice(idx, idx + colunas);
+      for (; linha.length < colunas;) linha.push('<div class="etiq etiq-empty"></div>');
+      linhas.push(`<div class="row">${linha.join('')}</div>`);
     }
-    const jt = Ct.join('');
-    const Hn = `<!DOCTYPE html><html><head><title>${Ge}</title>
+    const linhasHtml = linhas.join('');
+    const documentoHtml = `<!DOCTYPE html><html><head><title>${tituloHtml}</title>
       <style>
-        @page { size: ${me}mm ${gt}mm; margin: 0; }
+        @page { size: ${larguraTotal}mm ${altura}mm; margin: 0; }
         * { box-sizing: border-box; }
         body {
           margin: 0;
@@ -533,11 +547,11 @@ export default function Estoque() {
         }
         .sheet { padding: 0; }
         .row {
-          width: ${me}mm;
-          height: ${gt}mm;
+          width: ${larguraTotal}mm;
+          height: ${altura}mm;
           display: flex;
           flex-direction: row;
-          gap: ${Qe}mm;
+          gap: ${gapColuna}mm;
           page-break-after: always;
           break-after: page;
           page-break-inside: avoid;
@@ -548,10 +562,10 @@ export default function Estoque() {
           break-after: auto;
         }
         .etiq {
-          width: ${De.largura}mm;
-          height: ${De.altura}mm;
+          width: ${configEtiqueta.largura}mm;
+          height: ${configEtiqueta.altura}mm;
           border: 1px dashed #ccc;
-          padding: ${De.margem}mm ${Math.max(De.margem, 1)}mm ${Math.max(De.margem * 0.8, 0.8)}mm;
+          padding: ${configEtiqueta.margem}mm ${Math.max(configEtiqueta.margem, 1)}mm ${Math.max(configEtiqueta.margem * 0.8, 0.8)}mm;
           display: flex;
           flex-direction: column;
           align-items: center;
@@ -589,7 +603,7 @@ export default function Estoque() {
         }
         .bc-wrapper {
           width: 100%;
-          height: ${De.barcodeAltura}mm;
+          height: ${configEtiqueta.barcodeAltura}mm;
           margin-top: 0.6mm;
           display: flex;
           align-items: center;
@@ -598,14 +612,14 @@ export default function Estoque() {
         }
         .barcode {
           width: 100%;
-          max-width: ${Math.max(De.largura - De.margem * 2, 20)}mm;
-          height: ${De.barcodeAltura}mm;
+          max-width: ${Math.max(configEtiqueta.largura - configEtiqueta.margem * 2, 20)}mm;
+          height: ${configEtiqueta.barcodeAltura}mm;
           display: block;
         }
         .bc-wrapper svg {
           width: 100%;
-          max-width: ${Math.max(De.largura - De.margem * 2, 20)}mm;
-          height: ${De.barcodeAltura}mm;
+          max-width: ${Math.max(configEtiqueta.largura - configEtiqueta.margem * 2, 20)}mm;
+          height: ${configEtiqueta.barcodeAltura}mm;
           display: block;
         }
         .code {
@@ -639,70 +653,74 @@ export default function Estoque() {
         }
         @media print { .etiq { border: none; } }
       </style>
-      </head><body><div class="sheet">${jt}</div>`;
+      </head><body><div class="sheet">${linhasHtml}</div>`;
     if (window.electron && typeof window.electron.printEtiquetas == 'function') {
-      const Ke = Hn + '</body></html>';
-      const rn = {
-        width: Math.round(me * 1e3),
-        height: Math.round(gt * 1e3),
+      const htmlCompleto = documentoHtml + '</body></html>';
+      const tamanhoPagina = {
+        width: Math.round(larguraTotal * 1e3),
+        height: Math.round(altura * 1e3),
       };
       try {
-        const an = await window.electron.printEtiquetas(Ke, X || '', rn);
-        if (an && an.success === false) {
-          showAlert(`Falha ao imprimir: ${an.reason || 'erro desconhecido'}`, {
+        const resultado = await window.electron.printEtiquetas(
+          htmlCompleto,
+          impressoraEtiquetas || '',
+          tamanhoPagina,
+        );
+        if (resultado && resultado.success === false) {
+          showAlert(`Falha ao imprimir: ${resultado.reason || 'erro desconhecido'}`, {
             title: 'Impressão de etiqueta',
             danger: true,
           });
         }
-      } catch (an) {
-        showAlert(getErrorMessage(an), {
+      } catch (err) {
+        showAlert(getErrorMessage(err), {
           title: 'Impressão de etiqueta',
           danger: true,
         });
       }
       return;
     }
-    const An = window.open('', '_blank');
-    if (An) {
-      An.document.write(
-        Hn +
+    const janela = window.open('', '_blank');
+    if (janela) {
+      janela.document.write(
+        documentoHtml +
           `
       <script>window.addEventListener('load', function(){ setTimeout(function(){ window.print(); }, 250); });<\/script>
       </body></html>`,
       );
-      An.document.close();
+      janela.document.close();
     }
   };
-  const zt = (re, De = 1) => {
-    const Me = te || DEFAULT_ETIQUETA_CONFIG;
-    const Ge = dt(re, Me);
-    const et = Array.from(
+  const printEtiqueta = (item, quantidade = 1) => {
+    const config = etiquetaConfig || DEFAULT_ETIQUETA_CONFIG;
+    const etiquetaHtml = gerarEtiquetaHtml(item, config);
+    const etiquetas = Array.from(
       {
-        length: De,
+        length: quantidade,
       },
-      () => Ge,
+      () => etiquetaHtml,
     );
-    const Qe = re.produto_nome || h.find((gt) => gt.id === re.produto_id)?.nome || '';
-    At(et, Me, `Etiqueta - ${Qe}`);
+    const nomeProduto = item.produto_nome || produtos.find((prod) => prod.id === item.produto_id)?.nome || '';
+    imprimirEtiquetas(etiquetas, config, `Etiqueta - ${nomeProduto}`);
   };
-  const Dn = (re) => {
-    const De = te || DEFAULT_ETIQUETA_CONFIG;
-    const Me = [];
-    for (const { item, qtd } of re) {
-      const Qe = dt(item, De);
-      for (let me = 0; me < qtd; me++) Me.push(Qe);
+  const imprimirLote = (itensLote) => {
+    const config = etiquetaConfig || DEFAULT_ETIQUETA_CONFIG;
+    const etiquetas = [];
+    for (const { item, qtd } of itensLote) {
+      const html = gerarEtiquetaHtml(item, config);
+      for (let idx = 0; idx < qtd; idx++) etiquetas.push(html);
     }
-    At(Me, De, 'Etiquetas em lote');
+    imprimirEtiquetas(etiquetas, config, 'Etiquetas em lote');
   };
-  const yt = l.filter((re) => {
-    if (g === 'sem') {
-      if (re.categoria_id) return false;
-    } else if (g !== '' && Number(re.categoria_id) !== Number(g)) return false;
-    return J
-      ? fuzzyMatch(re.produto_nome, J) ||
-          fuzzyMatch(re.tamanho, J) ||
-          fuzzyMatch(re.cor, J) ||
-          (re.codigo_barras || '').includes(J)
+  const filteredEstoque = estoque.filter((item) => {
+    if (filtroCategoria === 'sem') {
+      if (item.categoria_id) return false;
+    } else if (filtroCategoria !== '' && Number(item.categoria_id) !== Number(filtroCategoria)) return false;
+    return search
+      ? fuzzyMatch(item.produto_nome, search) ||
+          fuzzyMatch(item.tamanho, search) ||
+          fuzzyMatch(item.cor, search) ||
+          (item.codigo_barras || '').includes(search)
       : true;
   });
   return (
@@ -716,37 +734,40 @@ export default function Estoque() {
         }}
       >
         <h1>Controle de Estoque</h1>
-        {!i && (
+        {!isVendedor && (
           <div
             style={{
               display: 'flex',
               gap: 8,
             }}
           >
-            <button className={T ? 'btn-success' : 'btn-secondary'} onClick={() => q(!T)}>
-              {T ? '✓ Modo Scan' : 'Modo Scan'}
+            <button
+              className={scanMode ? 'btn-success' : 'btn-secondary'}
+              onClick={() => setScanMode(!scanMode)}
+            >
+              {scanMode ? '✓ Modo Scan' : 'Modo Scan'}
             </button>
             <button
               className="btn-warning"
               onClick={() => {
-                ee({
+                setMovForm({
                   estoque_id: '',
                   tipo: 'entrada',
                   quantidade: '',
                   motivo: '',
                 });
-                A(true);
+                setShowMovForm(true);
               }}
             >
               Movimentação
             </button>
-            <button className="btn-primary" onClick={() => Ae()}>
+            <button className="btn-primary" onClick={() => handleOpenForm()}>
               + Novo Item
             </button>
           </div>
         )}
       </div>
-      {T && (
+      {scanMode && (
         <div
           className="card"
           style={{
@@ -756,7 +777,7 @@ export default function Estoque() {
           }}
         >
           <form
-            onSubmit={se}
+            onSubmit={handleScanSubmit}
             style={{
               display: 'flex',
               gap: 8,
@@ -771,9 +792,9 @@ export default function Estoque() {
               📷 Scan:
             </span>
             <input
-              ref={Z}
-              value={S}
-              onChange={(re) => E(re.target.value)}
+              ref={scanRef}
+              value={scanInput}
+              onChange={(evt) => setScanInput(evt.target.value)}
               placeholder="Aponte o leitor para um código de barras..."
               style={{
                 flex: 1,
@@ -785,7 +806,7 @@ export default function Estoque() {
               Buscar
             </button>
           </form>
-          {I && (
+          {scanError && (
             <p
               style={{
                 marginTop: 8,
@@ -793,16 +814,16 @@ export default function Estoque() {
                 fontWeight: 700,
               }}
             >
-              {I}
+              {scanError}
             </p>
           )}
         </div>
       )}
-      {d && (
+      {showForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(re) => re.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 820,
               width: '92vw',
@@ -815,11 +836,11 @@ export default function Estoque() {
                 marginBottom: 16,
               }}
             >
-              {v ? 'Editar Item de Estoque' : 'Adicionar Item ao Estoque'}
+              {editingId ? 'Editar Item de Estoque' : 'Adicionar Item ao Estoque'}
             </h3>
-            <form onSubmit={je}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
-                {!v && (
+                {!editingId && (
                   <div
                     className="form-group"
                     style={{
@@ -828,26 +849,26 @@ export default function Estoque() {
                   >
                     <label>Produto *</label>
                     <select
-                      value={_.produto_id}
-                      onChange={(re) =>
-                        P({
-                          ..._,
-                          produto_id: re.target.value,
+                      value={form.produto_id}
+                      onChange={(evt) =>
+                        setForm({
+                          ...form,
+                          produto_id: evt.target.value,
                         })
                       }
                       required
                       autoFocus
                     >
                       <option value="">Selecione...</option>
-                      {h.map((re) => (
-                        <option key={re.id} value={re.id}>
-                          {re.nome}
+                      {produtos.map((produto) => (
+                        <option key={produto.id} value={produto.id}>
+                          {produto.nome}
                         </option>
                       ))}
                     </select>
                   </div>
                 )}
-                {v && (
+                {editingId && (
                   <div
                     className="form-group"
                     style={{
@@ -856,7 +877,7 @@ export default function Estoque() {
                   >
                     <label>Produto</label>
                     <input
-                      value={h.find((re) => re.id === _.produto_id)?.nome || ''}
+                      value={produtos.find((produto) => produto.id === form.produto_id)?.nome || ''}
                       disabled
                       style={{
                         opacity: 0.7,
@@ -867,17 +888,17 @@ export default function Estoque() {
                 <div className="form-group">
                   <label>Tamanho *</label>
                   <select
-                    value={_.tamanho}
-                    onChange={(re) =>
-                      P({
-                        ..._,
-                        tamanho: re.target.value,
+                    value={form.tamanho}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        tamanho: evt.target.value,
                       })
                     }
                   >
-                    {a.map((re) => (
-                      <option key={re} value={re}>
-                        {re}
+                    {tamanhos.map((tamanho) => (
+                      <option key={tamanho} value={tamanho}>
+                        {tamanho}
                       </option>
                     ))}
                   </select>
@@ -885,11 +906,11 @@ export default function Estoque() {
                 <div className="form-group">
                   <label>Cor *</label>
                   <input
-                    value={_.cor}
-                    onChange={(re) =>
-                      P({
-                        ..._,
-                        cor: re.target.value,
+                    value={form.cor}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        cor: evt.target.value,
                       })
                     }
                     required
@@ -901,11 +922,11 @@ export default function Estoque() {
                   <label>Quantidade *</label>
                   <input
                     type="number"
-                    value={_.quantidade}
-                    onChange={(re) =>
-                      P({
-                        ..._,
-                        quantidade: re.target.value,
+                    value={form.quantidade}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        quantidade: evt.target.value,
                       })
                     }
                     required
@@ -915,11 +936,11 @@ export default function Estoque() {
                   <label>Mínimo</label>
                   <input
                     type="number"
-                    value={_.minimo}
-                    onChange={(re) =>
-                      P({
-                        ..._,
-                        minimo: re.target.value,
+                    value={form.minimo}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        minimo: evt.target.value,
                       })
                     }
                   />
@@ -932,11 +953,11 @@ export default function Estoque() {
                 >
                   <label>Código de Barras</label>
                   <input
-                    value={_.codigo_barras}
-                    onChange={(re) =>
-                      P({
-                        ..._,
-                        codigo_barras: re.target.value,
+                    value={form.codigo_barras}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        codigo_barras: evt.target.value,
                       })
                     }
                     placeholder="Gerado automaticamente"
@@ -955,25 +976,25 @@ export default function Estoque() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    u(false);
-                    w(null);
+                    setShowForm(false);
+                    setEditingId(null);
                   }}
                 >
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
-                  {v ? 'Atualizar' : 'Salvar'}
+                  {editingId ? 'Atualizar' : 'Salvar'}
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-      {k && (
+      {showMovForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(re) => re.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 760,
               width: '92vw',
@@ -988,7 +1009,7 @@ export default function Estoque() {
             >
               Movimentação de Estoque
             </h3>
-            <form onSubmit={B}>
+            <form onSubmit={handleMov}>
               <div className="form-row">
                 <div
                   className="form-group"
@@ -998,20 +1019,20 @@ export default function Estoque() {
                 >
                   <label>Item de Estoque *</label>
                   <select
-                    value={$.estoque_id}
-                    onChange={(re) =>
-                      ee({
-                        ...$,
-                        estoque_id: re.target.value,
+                    value={movForm.estoque_id}
+                    onChange={(evt) =>
+                      setMovForm({
+                        ...movForm,
+                        estoque_id: evt.target.value,
                       })
                     }
                     required
                     autoFocus
                   >
                     <option value="">Selecione...</option>
-                    {l.map((re) => (
-                      <option key={re.id} value={re.id}>
-                        {re.produto_nome} - {re.tamanho}/{re.cor} (Qtd: {re.quantidade})
+                    {estoque.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.produto_nome} - {item.tamanho}/{item.cor} (Qtd: {item.quantidade})
                       </option>
                     ))}
                   </select>
@@ -1019,11 +1040,11 @@ export default function Estoque() {
                 <div className="form-group">
                   <label>Tipo *</label>
                   <select
-                    value={$.tipo}
-                    onChange={(re) =>
-                      ee({
-                        ...$,
-                        tipo: re.target.value,
+                    value={movForm.tipo}
+                    onChange={(evt) =>
+                      setMovForm({
+                        ...movForm,
+                        tipo: evt.target.value,
                       })
                     }
                   >
@@ -1036,11 +1057,11 @@ export default function Estoque() {
                   <label>Quantidade *</label>
                   <input
                     type="number"
-                    value={$.quantidade}
-                    onChange={(re) =>
-                      ee({
-                        ...$,
-                        quantidade: re.target.value,
+                    value={movForm.quantidade}
+                    onChange={(evt) =>
+                      setMovForm({
+                        ...movForm,
+                        quantidade: evt.target.value,
                       })
                     }
                     required
@@ -1050,11 +1071,11 @@ export default function Estoque() {
               <div className="form-group">
                 <label>Motivo</label>
                 <input
-                  value={$.motivo}
-                  onChange={(re) =>
-                    ee({
-                      ...$,
-                      motivo: re.target.value,
+                  value={movForm.motivo}
+                  onChange={(evt) =>
+                    setMovForm({
+                      ...movForm,
+                      motivo: evt.target.value,
                     })
                   }
                 />
@@ -1067,7 +1088,7 @@ export default function Estoque() {
                   marginTop: 8,
                 }}
               >
-                <button type="button" className="btn-secondary" onClick={we}>
+                <button type="button" className="btn-secondary" onClick={fecharMovimentacao}>
                   Cancelar
                 </button>
                 <button type="submit" className="btn-warning">
@@ -1095,15 +1116,15 @@ export default function Estoque() {
         >
           <input
             placeholder="Buscar por produto, tamanho, cor ou cód. barras..."
-            value={J}
-            onChange={(re) => z(re.target.value)}
+            value={search}
+            onChange={(evt) => setSearch(evt.target.value)}
             style={{
               width: 300,
             }}
           />
           <select
-            value={g}
-            onChange={(re) => m(re.target.value)}
+            value={filtroCategoria}
+            onChange={(evt) => setFiltroCategoria(evt.target.value)}
             style={{
               minWidth: 180,
             }}
@@ -1111,47 +1132,48 @@ export default function Estoque() {
           >
             <option value="">Todas as categorias</option>
             <option value="sem">Sem categoria</option>
-            {p.map((re) => (
-              <option key={re.id} value={re.id}>
-                {re.nome}
+            {categorias.map((categoria) => (
+              <option key={categoria.id} value={categoria.id}>
+                {categoria.nome}
               </option>
             ))}
           </select>
           <button
             className="btn-secondary"
             onClick={() => {
-              const re = (Qe) => {
-                const me = String(Qe ?? '');
-                return /[",\n\r]/.test(me) ? `"${me.replace(/"/g, '""')}"` : me;
+              const escaparCsv = (valor) => {
+                const texto = String(valor ?? '');
+                return /[",\n\r]/.test(texto) ? `"${texto.replace(/"/g, '""')}"` : texto;
               };
-              let De = `Produto,Categoria,Tamanho,Cor,Quantidade,Mínimo,Status
+              let csv = `Produto,Categoria,Tamanho,Cor,Quantidade,Mínimo,Status
 `;
-              yt.forEach((Qe) => {
-                const me = Qe.quantidade <= 0 ? 'Sem estoque' : Qe.quantidade <= Qe.minimo ? 'Baixo' : 'OK';
-                De +=
+              filteredEstoque.forEach((item) => {
+                const situacao =
+                  item.quantidade <= 0 ? 'Sem estoque' : item.quantidade <= item.minimo ? 'Baixo' : 'OK';
+                csv +=
                   [
-                    Qe.produto_nome,
-                    Qe.categoria_nome || '-',
-                    Qe.tamanho,
-                    Qe.cor,
-                    Qe.quantidade,
-                    Qe.minimo,
-                    me,
+                    item.produto_nome,
+                    item.categoria_nome || '-',
+                    item.tamanho,
+                    item.cor,
+                    item.quantidade,
+                    item.minimo,
+                    situacao,
                   ]
-                    .map(re)
+                    .map(escaparCsv)
                     .join(',') +
                   `
 `;
               });
-              const Me = new Blob([De], {
+              const blob = new Blob([csv], {
                 type: 'text/csv',
               });
-              const Ge = URL.createObjectURL(Me);
-              const et = document.createElement('a');
-              et.href = Ge;
-              et.download = `estoque-${new Date().toISOString().split('T')[0]}.csv`;
-              et.click();
-              URL.revokeObjectURL(Ge);
+              const url = URL.createObjectURL(blob);
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = `estoque-${new Date().toISOString().split('T')[0]}.csv`;
+              link.click();
+              URL.revokeObjectURL(url);
             }}
           >
             Exportar CSV
@@ -1159,41 +1181,41 @@ export default function Estoque() {
           <button
             className="btn-secondary"
             onClick={() => {
-              const re = ['Produto', 'Categoria', 'Tamanho', 'Cor', 'Qtd', 'Mín', 'Status'];
-              const De = yt.map((me) => [
-                me.produto_nome,
-                me.categoria_nome || '-',
-                me.tamanho,
-                me.cor,
-                me.quantidade,
-                me.minimo,
-                me.quantidade <= 0 ? 'Sem estoque' : me.quantidade <= me.minimo ? 'Baixo' : 'OK',
+              const cabecalhos = ['Produto', 'Categoria', 'Tamanho', 'Cor', 'Qtd', 'Mín', 'Status'];
+              const dados = filteredEstoque.map((item) => [
+                item.produto_nome,
+                item.categoria_nome || '-',
+                item.tamanho,
+                item.cor,
+                item.quantidade,
+                item.minimo,
+                item.quantidade <= 0 ? 'Sem estoque' : item.quantidade <= item.minimo ? 'Baixo' : 'OK',
               ]);
-              const Me = yt.length;
-              const Ge = yt.filter((me) => me.quantidade <= me.minimo).length;
-              const Qe = `Filtro: ${g === '' ? 'Todas as categorias' : g === 'sem' ? 'Sem categoria' : (p.find((me) => String(me.id) === String(g)) || {}).nome || '—'}${J ? ` | Busca: "${J}"` : ''}`;
+              const totalItens = filteredEstoque.length;
+              const totalBaixo = filteredEstoque.filter((item) => item.quantidade <= item.minimo).length;
+              const filtroTexto = `Filtro: ${filtroCategoria === '' ? 'Todas as categorias' : filtroCategoria === 'sem' ? 'Sem categoria' : (categorias.find((categoria) => String(categoria.id) === String(filtroCategoria)) || {}).nome || '—'}${search ? ` | Busca: "${search}"` : ''}`;
               exportPDF({
                 title: 'Relatório de Estoque',
-                headers: re,
-                data: De,
-                footer: `${Qe} • ${Me} itens | ${Ge} com estoque baixo`,
+                headers: cabecalhos,
+                data: dados,
+                footer: `${filtroTexto} • ${totalItens} itens | ${totalBaixo} com estoque baixo`,
                 filename: `estoque-${new Date().toISOString().split('T')[0]}.pdf`,
               });
             }}
           >
             Exportar PDF
           </button>
-          {!i && (
+          {!isVendedor && (
             <button
               className="btn-primary"
               onClick={() => {
-                ce(g);
-                ae('fixa');
-                Se(1);
-                W('categoria');
-                ge({});
-                Te('editavel');
-                K(true);
+                setCategoriaLote(filtroCategoria);
+                setModoQtdCategoria('fixa');
+                setQtdFixa(1);
+                setModoLote('categoria');
+                setSelecaoLote({});
+                setModoQtdSelecao('editavel');
+                setModalLoteAberto(true);
               }}
             >
               Imprimir lote
@@ -1218,39 +1240,39 @@ export default function Estoque() {
                 <th>Mín</th>
                 <th>Cód. Barras</th>
                 <th>Status</th>
-                {!i && <th>Ações</th>}
+                {!isVendedor && <th>Ações</th>}
               </tr>
             </thead>
             <tbody>
-              {yt.map((re) => (
-                <tr key={re.id}>
-                  <td>{re.produto_nome}</td>
-                  <td>{re.tamanho || '-'}</td>
-                  <td>{re.cor || '-'}</td>
+              {filteredEstoque.map((item) => (
+                <tr key={item.id}>
+                  <td>{item.produto_nome}</td>
+                  <td>{item.tamanho || '-'}</td>
+                  <td>{item.cor || '-'}</td>
                   <td
                     style={{
                       fontWeight: 600,
                     }}
                   >
-                    {re.quantidade}
+                    {item.quantidade}
                   </td>
-                  <td>{re.minimo}</td>
+                  <td>{item.minimo}</td>
                   <td
                     style={{
                       fontSize: 12,
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    {re.codigo_barras || '-'}
+                    {item.codigo_barras || '-'}
                   </td>
                   <td>
-                    {re.quantidade <= 0 && <span className="badge badge-danger">Sem estoque</span>}
-                    {re.quantidade > 0 && re.quantidade <= re.minimo && (
+                    {item.quantidade <= 0 && <span className="badge badge-danger">Sem estoque</span>}
+                    {item.quantidade > 0 && item.quantidade <= item.minimo && (
                       <span className="badge badge-warning">Baixo</span>
                     )}
-                    {re.quantidade > re.minimo && <span className="badge badge-success">OK</span>}
+                    {item.quantidade > item.minimo && <span className="badge badge-success">OK</span>}
                   </td>
-                  {!i && (
+                  {!isVendedor && (
                     <td
                       style={{
                         display: 'flex',
@@ -1263,7 +1285,7 @@ export default function Estoque() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => Ae(re)}
+                        onClick={() => handleOpenForm(item)}
                       >
                         Editar
                       </button>
@@ -1273,9 +1295,9 @@ export default function Estoque() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        disabled={!re.codigo_barras}
-                        title={re.codigo_barras ? 'Imprimir etiqueta' : 'Sem código de barras'}
-                        onClick={() => Ze(re)}
+                        disabled={!item.codigo_barras}
+                        title={item.codigo_barras ? 'Imprimir etiqueta' : 'Sem código de barras'}
+                        onClick={() => abrirEtiqueta(item)}
                       >
                         Etiqueta
                       </button>
@@ -1285,7 +1307,7 @@ export default function Estoque() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => Fe(re.id)}
+                        onClick={() => handleDelete(item.id)}
                       >
                         Excluir
                       </button>
@@ -1295,7 +1317,7 @@ export default function Estoque() {
               ))}
             </tbody>
           </table>
-          {yt.length === 0 && (
+          {filteredEstoque.length === 0 && (
             <p
               style={{
                 textAlign: 'center',
@@ -1303,41 +1325,50 @@ export default function Estoque() {
                 color: 'var(--text-secondary)',
               }}
             >
-              {J ? 'Nenhum item encontrado' : 'Nenhum item em estoque'}
+              {search ? 'Nenhum item encontrado' : 'Nenhum item em estoque'}
             </p>
           )}
         </div>
       </div>
-      {ie &&
+      {modalLoteAberto &&
         (() => {
-          const re = l.filter((me) =>
-            V === 'sem' ? !me.categoria_id : V === '' ? true : Number(me.categoria_id) === Number(V),
+          const itensCategoria = estoque.filter((item) =>
+            categoriaLote === 'sem'
+              ? !item.categoria_id
+              : categoriaLote === ''
+                ? true
+                : Number(item.categoria_id) === Number(categoriaLote),
           );
-          const De = Math.max(1, Math.min(99, Number(de) || 1));
-          const Me = (
-            N === 'selecao'
-              ? re
-                  .filter((me) => be[me.id] !== undefined)
-                  .map((me) => ({
-                    item: me,
+          const qtdFixaNumero = Math.max(1, Math.min(99, Number(qtdFixa) || 1));
+          const itensImpressao = (
+            modoLote === 'selecao'
+              ? itensCategoria
+                  .filter((item) => selecaoLote[item.id] !== undefined)
+                  .map((item) => ({
+                    item,
                     qtd:
-                      ke === 'estoque'
-                        ? Math.max(0, Number(me.quantidade) || 0)
-                        : Math.max(1, Math.min(99, Number(be[me.id]) || 1)),
+                      modoQtdSelecao === 'estoque'
+                        ? Math.max(0, Number(item.quantidade) || 0)
+                        : Math.max(1, Math.min(99, Number(selecaoLote[item.id]) || 1)),
                   }))
-              : re.map((me) => ({
-                  item: me,
-                  qtd: L === 'estoque' ? Math.max(0, Number(me.quantidade) || 0) : De,
+              : itensCategoria.map((item) => ({
+                  item,
+                  qtd:
+                    modoQtdCategoria === 'estoque'
+                      ? Math.max(0, Number(item.quantidade) || 0)
+                      : qtdFixaNumero,
                 }))
-          ).filter((me) => me.qtd > 0);
-          const Ge = Me.filter((me) => !me.item.codigo_barras).map((me) => me.item);
-          const et = Me.reduce((me, gt) => me + gt.qtd, 0);
-          const Qe = Ge.length > 0 || Me.length === 0;
+          ).filter((entrada) => entrada.qtd > 0);
+          const itensSemCodigo = itensImpressao
+            .filter((entrada) => !entrada.item.codigo_barras)
+            .map((entrada) => entrada.item);
+          const totalEtiquetas = itensImpressao.reduce((total, entrada) => total + entrada.qtd, 0);
+          const impressaoBloqueada = itensSemCodigo.length > 0 || itensImpressao.length === 0;
           return (
-            <div className="modal-overlay" onClick={() => K(false)}>
+            <div className="modal-overlay" onClick={() => setModalLoteAberto(false)}>
               <div
                 className="modal"
-                onClick={(me) => me.stopPropagation()}
+                onClick={(evt) => evt.stopPropagation()}
                 style={{
                   maxWidth: 620,
                   width: '92vw',
@@ -1354,12 +1385,12 @@ export default function Estoque() {
                 </h3>
                 <div className="form-group">
                   <label>Categoria</label>
-                  <select value={V} onChange={(me) => ce(me.target.value)}>
+                  <select value={categoriaLote} onChange={(evt) => setCategoriaLote(evt.target.value)}>
                     <option value="">Todas as categorias</option>
                     <option value="sem">Sem categoria</option>
-                    {p.map((me) => (
-                      <option key={me.id} value={me.id}>
-                        {me.nome}
+                    {categorias.map((categoria) => (
+                      <option key={categoria.id} value={categoria.id}>
+                        {categoria.nome}
                       </option>
                     ))}
                   </select>
@@ -1383,7 +1414,11 @@ export default function Estoque() {
                         cursor: 'pointer',
                       }}
                     >
-                      <input type="radio" checked={N === 'categoria'} onChange={() => W('categoria')} />
+                      <input
+                        type="radio"
+                        checked={modoLote === 'categoria'}
+                        onChange={() => setModoLote('categoria')}
+                      />
                       Categoria inteira
                     </label>
                     <label
@@ -1394,12 +1429,16 @@ export default function Estoque() {
                         cursor: 'pointer',
                       }}
                     >
-                      <input type="radio" checked={N === 'selecao'} onChange={() => W('selecao')} />
+                      <input
+                        type="radio"
+                        checked={modoLote === 'selecao'}
+                        onChange={() => setModoLote('selecao')}
+                      />
                       Selecionar produtos
                     </label>
                   </div>
                 </div>
-                {N === 'categoria' && (
+                {modoLote === 'categoria' && (
                   <div className="form-group">
                     <label>Quantidade por item</label>
                     <div
@@ -1419,15 +1458,19 @@ export default function Estoque() {
                           cursor: 'pointer',
                         }}
                       >
-                        <input type="radio" checked={L === 'fixa'} onChange={() => ae('fixa')} />
+                        <input
+                          type="radio"
+                          checked={modoQtdCategoria === 'fixa'}
+                          onChange={() => setModoQtdCategoria('fixa')}
+                        />
                         Quantidade fixa:
                         <input
                           type="number"
                           min="1"
                           max="99"
-                          value={de}
-                          onChange={(me) => Se(me.target.value)}
-                          onFocus={() => ae('fixa')}
+                          value={qtdFixa}
+                          onChange={(evt) => setQtdFixa(evt.target.value)}
+                          onFocus={() => setModoQtdCategoria('fixa')}
                           style={{
                             width: 80,
                           }}
@@ -1441,13 +1484,17 @@ export default function Estoque() {
                           cursor: 'pointer',
                         }}
                       >
-                        <input type="radio" checked={L === 'estoque'} onChange={() => ae('estoque')} />=
-                        Quantidade em estoque
+                        <input
+                          type="radio"
+                          checked={modoQtdCategoria === 'estoque'}
+                          onChange={() => setModoQtdCategoria('estoque')}
+                        />
+                        = Quantidade em estoque
                       </label>
                     </div>
                   </div>
                 )}
-                {N === 'selecao' && (
+                {modoLote === 'selecao' && (
                   <div className="form-group">
                     <label>Quantidade dos selecionados</label>
                     <div
@@ -1467,7 +1514,11 @@ export default function Estoque() {
                           cursor: 'pointer',
                         }}
                       >
-                        <input type="radio" checked={ke === 'editavel'} onChange={() => Te('editavel')} />
+                        <input
+                          type="radio"
+                          checked={modoQtdSelecao === 'editavel'}
+                          onChange={() => setModoQtdSelecao('editavel')}
+                        />
                         Editável por item
                       </label>
                       <label
@@ -1478,8 +1529,12 @@ export default function Estoque() {
                           cursor: 'pointer',
                         }}
                       >
-                        <input type="radio" checked={ke === 'estoque'} onChange={() => Te('estoque')} />=
-                        Quantidade em estoque
+                        <input
+                          type="radio"
+                          checked={modoQtdSelecao === 'estoque'}
+                          onChange={() => setModoQtdSelecao('estoque')}
+                        />
+                        = Quantidade em estoque
                       </label>
                     </div>
                     <div
@@ -1496,7 +1551,13 @@ export default function Estoque() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => ge(Object.fromEntries(re.map((me) => [me.id, be[me.id] ?? 1])))}
+                        onClick={() =>
+                          setSelecaoLote(
+                            Object.fromEntries(
+                              itensCategoria.map((item) => [item.id, selecaoLote[item.id] ?? 1]),
+                            ),
+                          )
+                        }
                       >
                         Selecionar todos
                       </button>
@@ -1507,7 +1568,7 @@ export default function Estoque() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => ge({})}
+                        onClick={() => setSelecaoLote({})}
                       >
                         Limpar
                       </button>
@@ -1545,10 +1606,10 @@ export default function Estoque() {
                           </tr>
                         </thead>
                         <tbody>
-                          {re.map((me) => {
-                            const gt = be[me.id] !== undefined;
+                          {itensCategoria.map((item) => {
+                            const selecionado = selecaoLote[item.id] !== undefined;
                             return (
-                              <tr key={me.id}>
+                              <tr key={item.id}>
                                 <td
                                   style={{
                                     textAlign: 'center',
@@ -1556,33 +1617,33 @@ export default function Estoque() {
                                 >
                                   <input
                                     type="checkbox"
-                                    checked={gt}
+                                    checked={selecionado}
                                     onChange={() => {
-                                      ge((Ct) => {
-                                        const jt = {
-                                          ...Ct,
+                                      setSelecaoLote((selecaoAnterior) => {
+                                        const novaSelecao = {
+                                          ...selecaoAnterior,
                                         };
-                                        if (jt[me.id] !== undefined) {
-                                          delete jt[me.id];
+                                        if (novaSelecao[item.id] !== undefined) {
+                                          delete novaSelecao[item.id];
                                         } else {
-                                          jt[me.id] = 1;
+                                          novaSelecao[item.id] = 1;
                                         }
-                                        return jt;
+                                        return novaSelecao;
                                       });
                                     }}
                                   />
                                 </td>
                                 <td>
-                                  {me.produto_nome}{' '}
+                                  {item.produto_nome}{' '}
                                   <span
                                     style={{
                                       color: 'var(--text-secondary)',
                                       fontSize: 12,
                                     }}
                                   >
-                                    ({me.tamanho || '-'}/{me.cor || '-'})
+                                    ({item.tamanho || '-'}/{item.cor || '-'})
                                   </span>
-                                  {!me.codigo_barras && (
+                                  {!item.codigo_barras && (
                                     <span
                                       className="badge badge-danger"
                                       style={{
@@ -1594,38 +1655,38 @@ export default function Estoque() {
                                     </span>
                                   )}
                                 </td>
-                                <td>{me.quantidade}</td>
+                                <td>{item.quantidade}</td>
                                 <td>
-                                  {gt && ke === 'editavel' ? (
+                                  {selecionado && modoQtdSelecao === 'editavel' ? (
                                     <input
                                       type="number"
                                       min="1"
                                       max="99"
-                                      value={be[me.id]}
-                                      onChange={(Ct) =>
-                                        ge((jt) => ({
-                                          ...jt,
-                                          [me.id]: Ct.target.value,
+                                      value={selecaoLote[item.id]}
+                                      onChange={(evt) =>
+                                        setSelecaoLote((anterior) => ({
+                                          ...anterior,
+                                          [item.id]: evt.target.value,
                                         }))
                                       }
                                       style={{
                                         width: 70,
                                       }}
                                     />
-                                  ) : gt ? (
+                                  ) : selecionado ? (
                                     <span
                                       style={{
                                         color: 'var(--text-secondary)',
                                       }}
                                     >
-                                      {me.quantidade}
+                                      {item.quantidade}
                                     </span>
                                   ) : null}
                                 </td>
                               </tr>
                             );
                           })}
-                          {re.length === 0 && (
+                          {itensCategoria.length === 0 && (
                             <tr>
                               <td
                                 colSpan={4}
@@ -1654,13 +1715,13 @@ export default function Estoque() {
                   }}
                 >
                   <div>
-                    <strong>{Me.length}</strong> item(ns) na seleção
+                    <strong>{itensImpressao.length}</strong> item(ns) na seleção
                   </div>
                   <div>
-                    <strong>{et}</strong> etiqueta(s) serão impressas
+                    <strong>{totalEtiquetas}</strong> etiqueta(s) serão impressas
                   </div>
                 </div>
-                {Ge.length > 0 && (
+                {itensSemCodigo.length > 0 && (
                   <div
                     style={{
                       background: 'rgba(220,53,69,0.08)',
@@ -1671,7 +1732,7 @@ export default function Estoque() {
                       color: 'crimson',
                     }}
                   >
-                    <strong>⚠ {Ge.length} item(ns) sem código de barras:</strong>
+                    <strong>⚠ {itensSemCodigo.length} item(ns) sem código de barras:</strong>
                     <ul
                       style={{
                         margin: '6px 0 0 18px',
@@ -1680,12 +1741,12 @@ export default function Estoque() {
                         paddingRight: 8,
                       }}
                     >
-                      {Ge.slice(0, 20).map((me) => (
-                        <li key={me.id}>
-                          {me.produto_nome} ({me.tamanho || '-'}/{me.cor || '-'})
+                      {itensSemCodigo.slice(0, 20).map((item) => (
+                        <li key={item.id}>
+                          {item.produto_nome} ({item.tamanho || '-'}/{item.cor || '-'})
                         </li>
                       ))}
-                      {Ge.length > 20 && <li>…e mais {Ge.length - 20}</li>}
+                      {itensSemCodigo.length > 20 && <li>…e mais {itensSemCodigo.length - 20}</li>}
                     </ul>
                     <div
                       style={{
@@ -1705,19 +1766,19 @@ export default function Estoque() {
                     marginTop: 16,
                   }}
                 >
-                  <button type="button" className="btn-secondary" onClick={() => K(false)}>
+                  <button type="button" className="btn-secondary" onClick={() => setModalLoteAberto(false)}>
                     Cancelar
                   </button>
                   <button
                     type="button"
                     className="btn-primary"
-                    disabled={Qe}
+                    disabled={impressaoBloqueada}
                     onClick={() => {
-                      Dn(Me);
-                      K(false);
+                      imprimirLote(itensImpressao);
+                      setModalLoteAberto(false);
                     }}
                   >
-                    Imprimir {et} etiqueta{et !== 1 ? 's' : ''}
+                    Imprimir {totalEtiquetas} etiqueta{totalEtiquetas !== 1 ? 's' : ''}
                   </button>
                 </div>
               </div>

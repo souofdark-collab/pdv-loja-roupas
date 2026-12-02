@@ -1,27 +1,30 @@
 import qrcode from 'qrcode-generator';
 import { escapeHtml } from './escapeHtml';
 import { buildPixPayload } from './pix';
-
-const formatBRL = (i) => `R$ ${Number(i).toFixed(2)}`;
-
-function qrImgTag(i, l = 3, f = 2, h = 1) {
-  if (!i) return '';
+const formatBRL = (valor) => `R$ ${Number(valor).toFixed(2)}`;
+function qrImgTag(conteudo, tamanhoCelula = 3, margem = 2, escala = 1) {
+  if (!conteudo) return '';
   try {
-    const y = qrcode(0, 'M');
-    y.addData(String(i));
-    y.make();
-    let p = y.createImgTag(l, f);
-    if (h !== 1) {
-      p = p
-        .replace(/width="(\d+)"/, (j, g) => `width="${Math.round(Number(g) * h)}"`)
-        .replace(/height="(\d+)"/, (j, g) => `height="${Math.round(Number(g) * h)}"`);
+    const qrGerador = qrcode(0, 'M');
+    qrGerador.addData(String(conteudo));
+    qrGerador.make();
+    let imgTag = qrGerador.createImgTag(tamanhoCelula, margem);
+    if (escala !== 1) {
+      imgTag = imgTag
+        .replace(
+          /width="(\d+)"/,
+          (correspondencia, largura) => `width="${Math.round(Number(largura) * escala)}"`,
+        )
+        .replace(
+          /height="(\d+)"/,
+          (correspondencia, altura) => `height="${Math.round(Number(altura) * escala)}"`,
+        );
     }
-    return p;
+    return imgTag;
   } catch {
     return '';
   }
 }
-
 export function buildReceiptHTML({
   sale,
   config = {},
@@ -31,38 +34,41 @@ export function buildReceiptHTML({
   payInfo = null,
   reprint = false,
 }) {
-  const g = config.empresa_nome || 'TS Concept PDV';
-  const m = (payInfo && payInfo.paymentMethod) || sale.forma_pagamento || '';
-  const a = Number(sale.parcelas) || 0;
-  const s = /crédito|credito/i.test(m) && a > 1 ? `${m} (${a}x)` : m;
-  const u =
-    /pix/i.test(m) && config.pix_chave
+  const nomeEmpresa = config.empresa_nome || 'TS Concept PDV';
+  const formaPagamento = (payInfo && payInfo.paymentMethod) || sale.forma_pagamento || '';
+  const parcelas = Number(sale.parcelas) || 0;
+  const pagamentoLabel =
+    /crédito|credito/i.test(formaPagamento) && parcelas > 1
+      ? `${formaPagamento} (${parcelas}x)`
+      : formaPagamento;
+  const pixPayload =
+    /pix/i.test(formaPagamento) && config.pix_chave
       ? buildPixPayload({
           chave: config.pix_chave,
-          nome: config.pix_nome || g,
+          nome: config.pix_nome || nomeEmpresa,
           cidade: config.pix_cidade || 'BRASIL',
           valor: sale.total,
           txid: `VENDA${sale.id}`,
         })
       : '';
-  const v = u
+  const pixHtml = pixPayload
     ? `
     <div class="line"></div>
     <p class="center bold">PIX — Pagamento</p>
-    <div class="center" style="margin:6px 0;display:flex;justify-content:center">${qrImgTag(u, 3, 2, 0.75)}</div>
-    <p class="center" style="font-size:10px;word-break:break-all">${escapeHtml(u)}</p>
+    <div class="center" style="margin:6px 0;display:flex;justify-content:center">${qrImgTag(pixPayload, 3, 2, 0.75)}</div>
+    <p class="center" style="font-size:10px;word-break:break-all">${escapeHtml(pixPayload)}</p>
   `
     : '';
-  const w = cliente
+  const clienteHtml = cliente
     ? `<p><b>Cliente:</b> ${escapeHtml(cliente.nome)}${cliente.cpf ? ` | CPF: ${escapeHtml(cliente.cpf)}` : ''}</p>`
     : sale.cliente_nome
       ? `<p><b>Cliente:</b> ${escapeHtml(sale.cliente_nome)}</p>`
       : '';
-  const P =
+  const vendedorNome =
     ((vendedor ? vendedor.nome : sale.vendedor_nome || sale.usuario_nome || '') || '')
       .trim()
       .split(/\s+/)[0] || '';
-  const k = P ? `<p><b>Vendedor:</b> ${escapeHtml(P)}</p>` : '';
+  const vendedorHtml = vendedorNome ? `<p><b>Vendedor:</b> ${escapeHtml(vendedorNome)}</p>` : '';
   return `
     <!DOCTYPE html>
     <html>
@@ -101,7 +107,7 @@ export function buildReceiptHTML({
       </style>
     </head>
     <body>
-      <p class="center bold" style="font-size:14px">${escapeHtml(g)}</p>
+      <p class="center bold" style="font-size:14px">${escapeHtml(nomeEmpresa)}</p>
       ${config.empresa_endereco ? `<p class="center">${escapeHtml(config.empresa_endereco)}</p>` : ''}
       ${config.empresa_cnpj ? `<p class="center">CNPJ: ${escapeHtml(config.empresa_cnpj)}</p>` : ''}
       ${config.empresa_contato ? `<p class="center">Tel: ${escapeHtml(config.empresa_contato)}</p>` : ''}
@@ -109,16 +115,16 @@ export function buildReceiptHTML({
       <p class="center bold">Venda #${escapeHtml(sale.id)}</p>
       <p>Data: ${escapeHtml(new Date(sale.data).toLocaleString('pt-BR'))}</p>
       <div class="line"></div>
-      ${w}
-      ${k}
+      ${clienteHtml}
+      ${vendedorHtml}
       
       <div class="line"></div>
       ${(sale.itens || [])
         .map(
-          ($) => `
+          (item) => `
         <div class="item">
-          ${escapeHtml($.produto_nome)}${$.tamanho || $.cor ? ` (${escapeHtml($.tamanho || '-')}/${escapeHtml($.cor || '-')})` : ''}<br/>
-          ${escapeHtml($.quantidade)} x ${formatBRL($.preco_unitario)} = ${formatBRL($.quantidade * $.preco_unitario)}
+          ${escapeHtml(item.produto_nome)}${item.tamanho || item.cor ? ` (${escapeHtml(item.tamanho || '-')}/${escapeHtml(item.cor || '-')})` : ''}<br/>
+          ${escapeHtml(item.quantidade)} x ${formatBRL(item.preco_unitario)} = ${formatBRL(item.quantidade * item.preco_unitario)}
         </div>
       `,
         )
@@ -128,9 +134,9 @@ export function buildReceiptHTML({
       ${Number(sale.desconto) > 0 ? `<p>Desconto: -${formatBRL(sale.desconto)}</p>` : ''}
       ${Number(sale.frete) > 0 ? `<p>Frete: +${formatBRL(sale.frete)}</p>` : ''}
       <p class="total">TOTAL: ${formatBRL(sale.total)}</p>
-      <p>Pagamento: ${escapeHtml(s)}</p>
+      <p>Pagamento: ${escapeHtml(pagamentoLabel)}</p>
       ${payInfo && payInfo.cashGiven != null ? `<p>Recebido: ${formatBRL(payInfo.cashGiven)}</p><p>Troco: ${formatBRL(payInfo.troco)}</p>` : ''}
-      ${v}
+      ${pixHtml}
       <div class="line"></div>
       <p class="center">Obrigado pela preferência!</p>
       <p class="center fiscal-note">*** Este cupom não é um comprovante fiscal ***</p>

@@ -1,40 +1,47 @@
-function crc16(i) {
-  let l = 65535;
-  for (let f = 0; f < i.length; f++) {
-    l ^= i.charCodeAt(f) << 8;
-    for (let h = 0; h < 8; h++) {
-      l = l & 32768 ? (l << 1) ^ 4129 : l << 1;
-      l &= 65535;
+function crc16(str) {
+  let crc = 65535;
+  for (let idx = 0; idx < str.length; idx++) {
+    crc ^= str.charCodeAt(idx) << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = crc & 32768 ? (crc << 1) ^ 4129 : crc << 1;
+      crc &= 65535;
     }
   }
-  return l.toString(16).toUpperCase().padStart(4, '0');
+  return crc.toString(16).toUpperCase().padStart(4, '0');
 }
-
-function emv(i, l) {
-  const f = String(l ?? '');
-  const h = f.length.toString().padStart(2, '0');
-  return `${i}${h}${f}`;
+function emv(campoId, valor) {
+  const texto = String(valor ?? '');
+  const tamanho = texto.length.toString().padStart(2, '0');
+  return `${campoId}${tamanho}${texto}`;
 }
-
-function removeAcentos(i) {
-  return String(i || '')
+function removeAcentos(texto) {
+  return String(texto || '')
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
 }
-
 export function buildPixPayload({ chave, nome, cidade, valor, txid = '***' }) {
   if (!chave) return '';
-  const p = removeAcentos(nome || 'PDV').slice(0, 25);
-  const j = removeAcentos(cidade || 'BR').slice(0, 15);
-  const g = emv('00', '01');
-  const m = emv('26', emv('00', 'br.gov.bcb.pix') + emv('01', chave));
-  const a = emv('52', '0000');
-  const s = emv('53', '986');
-  const d = valor ? emv('54', Number(valor).toFixed(2)) : '';
-  const u = emv('58', 'BR');
-  const v = emv('59', p);
-  const w = emv('60', j);
-  const _ = emv('62', emv('05', txid));
-  const P = g + m + a + s + d + u + v + w + _ + '6304';
-  return P + crc16(P);
+  const nomeLimpo = removeAcentos(nome || 'PDV').slice(0, 25);
+  const cidadeLimpa = removeAcentos(cidade || 'BR').slice(0, 15);
+  const payloadFormat = emv('00', '01');
+  const merchantAccount = emv('26', emv('00', 'br.gov.bcb.pix') + emv('01', chave));
+  const merchantCategory = emv('52', '0000');
+  const transactionCurrency = emv('53', '986');
+  const transactionAmount = valor ? emv('54', Number(valor).toFixed(2)) : '';
+  const countryCode = emv('58', 'BR');
+  const merchantName = emv('59', nomeLimpo);
+  const merchantCity = emv('60', cidadeLimpa);
+  const additionalData = emv('62', emv('05', txid));
+  const corpo =
+    payloadFormat +
+    merchantAccount +
+    merchantCategory +
+    transactionCurrency +
+    transactionAmount +
+    countryCode +
+    merchantName +
+    merchantCity +
+    additionalData +
+    '6304';
+  return corpo + crc16(corpo);
 }

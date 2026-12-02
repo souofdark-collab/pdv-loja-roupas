@@ -80,7 +80,10 @@ function makeClient({ ambiente, token, fetchImpl }) {
     // DELETE /v2/nfce/REF?justificativa=... — cancela NFC-e autorizada (até
     // 30min após autorização, regra SEFAZ).
     cancelar(ref, justificativa) {
+      // A documentação da Focus manda a justificativa no corpo JSON; mantemos
+      // também na query por compatibilidade.
       return request('DELETE', `/v2/nfce/${encodeURIComponent(ref)}`, {
+        body: { justificativa },
         query: { justificativa }
       });
     },

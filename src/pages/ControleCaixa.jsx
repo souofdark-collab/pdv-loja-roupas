@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-
 const MESES = [
   'Janeiro',
   'Fevereiro',
@@ -14,36 +13,33 @@ const MESES = [
   'Novembro',
   'Dezembro',
 ];
-
-const formatMesAno = (i) => {
-  const [l, f] = i.split('-');
-  const h = Math.max(0, Math.min(11, Number(f) - 1));
-  return `${MESES[h]}/${l}`;
+const formatMesAno = (mesAno) => {
+  const [ano, mes] = mesAno.split('-');
+  const indiceMes = Math.max(0, Math.min(11, Number(mes) - 1));
+  return `${MESES[indiceMes]}/${ano}`;
 };
-
-function custoTotalProduto(i) {
-  if (!i) return 0;
-  const l = Number(i.preco_custo || 0);
-  const f = Number(i.taxa_import_pct || 0);
-  const h = Number(i.frete || 0);
-  return l + (l * f) / 100 + h;
+function custoTotalProduto(produto) {
+  if (!produto) return 0;
+  const custo = Number(produto.preco_custo || 0);
+  const taxaImportPct = Number(produto.taxa_import_pct || 0);
+  const frete = Number(produto.frete || 0);
+  return custo + (custo * taxaImportPct) / 100 + frete;
 }
-
-function precoVendaProduto(i) {
-  return i ? Number(i.preco_venda || 0) : 0;
+function precoVendaProduto(produto) {
+  return produto ? Number(produto.preco_venda || 0) : 0;
 }
-
 export default function ControleCaixa() {
-  const [i, l] = useState('estoque_total');
-  const [f, h] = useState([]);
-  const [y, p] = useState([]);
-  const [j, g] = useState([]);
-  const [m, a] = useState([]);
-  const [s, d] = useState([]);
-  const [u, v] = useState([]);
-  const [w, _] = useState(true);
-  const [P, k] = useState('todos');
-  const [A, $] = useState('todos');
+  const [tab, setTab] = useState('estoque_total');
+  const [estoque, setEstoque] = useState([]);
+  const [produtos, setProdutos] = useState([]);
+  const [vendas, setVendas] = useState([]);
+  const [vendaItens, setVendaItens] = useState([]);
+  const [despesas, setDespesas] = useState([]);
+  const [trocas, setTrocas] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [filtroMesCaixa, setFiltroMesCaixa] = useState('todos');
+  const [filtroMesFaturamento, setFiltroMesFaturamento] = useState('todos');
+  const [erroCarga, setErroCarga] = useState(null);
   useEffect(() => {
     Promise.all([
       window.api.get('/api/estoque'),
@@ -52,108 +48,130 @@ export default function ControleCaixa() {
       window.api.get('/api/venda-itens'),
       window.api.get('/api/despesas'),
       window.api.get('/api/trocas'),
-    ]).then(([B, we, Fe, Ze, dt, At]) => {
-      h(B);
-      p(we);
-      g(Fe);
-      a(Ze);
-      d(dt);
-      v(At);
-      _(false);
-    });
+    ])
+      .then(([estoqueRes, produtosRes, vendasRes, vendaItensRes, despesasRes, trocasRes]) => {
+        setEstoque(estoqueRes);
+        setProdutos(produtosRes);
+        setVendas(vendasRes);
+        setVendaItens(vendaItensRes);
+        setDespesas(despesasRes);
+        setTrocas(trocasRes);
+        setLoading(false);
+      })
+      .catch((err) => {
+        setErroCarga(err?.message || 'Falha ao carregar os dados');
+        setLoading(false);
+      });
   }, []);
-  const ee = (B) =>
-    `R$ ${Number(B || 0)
+  const formatarMoeda = (valor) =>
+    `R$ ${Number(valor || 0)
       .toFixed(2)
       .replace('.', ',')
       .replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
-  const J = (B) => `${Number(B || 0).toFixed(1)}%`;
-  const z = {};
-  y.forEach((B) => {
-    z[B.id] = B;
+  const formatarPercentual = (valor) => `${Number(valor || 0).toFixed(1)}%`;
+  const produtoMap = {};
+  produtos.forEach((produto) => {
+    produtoMap[produto.id] = produto;
   });
-  const T = f
-    .filter((B) => B.quantidade > 0)
-    .map((B) => {
-      const we = z[B.produto_id] || {};
-      const Fe = custoTotalProduto(we);
-      const Ze = precoVendaProduto(we);
-      const dt = Number(B.quantidade || 0);
-      const At = Fe * dt;
-      const zt = Ze * dt;
-      const Dn = zt - At;
-      const yt = zt > 0 ? (Dn / zt) * 100 : 0;
+  const rows = estoque
+    .filter((item) => item.quantidade > 0)
+    .map((item) => {
+      const produto = produtoMap[item.produto_id] || {};
+      const custoUnitario = custoTotalProduto(produto);
+      const precoUnitario = precoVendaProduto(produto);
+      const quantidade = Number(item.quantidade || 0);
+      const custoTotalItem = custoUnitario * quantidade;
+      const vendaTotalItem = precoUnitario * quantidade;
+      const lucroItem = vendaTotalItem - custoTotalItem;
+      const margemItem = vendaTotalItem > 0 ? (lucroItem / vendaTotalItem) * 100 : 0;
       return {
-        ...B,
-        preco_custo: Fe,
-        preco_venda: Ze,
-        totalCusto: At,
-        totalVenda: zt,
-        lucro: Dn,
-        margem: yt,
+        ...item,
+        preco_custo: custoUnitario,
+        preco_venda: precoUnitario,
+        totalCusto: custoTotalItem,
+        totalVenda: vendaTotalItem,
+        lucro: lucroItem,
+        margem: margemItem,
       };
     });
-  const q = T.reduce((B, we) => B + we.totalCusto, 0);
-  const S = T.reduce((B, we) => B + we.totalVenda, 0);
-  const E = T.reduce((B, we) => B + we.lucro, 0);
-  const I = S > 0 ? (E / S) * 100 : 0;
-  const G = T.reduce((B, we) => B + we.quantidade, 0);
-  const te = j.filter((B) => B.status === 'finalizada');
-  const oe = j.filter((B) => B.status === 'cancelada');
-  const X = te.reduce((B, we) => B + Number(we.total || 0), 0);
-  const fe = te.reduce((B, we) => B + Number(we.desconto || 0), 0);
-  const ie = te.length > 0 ? X / te.length : 0;
-  const K = u.filter((B) => B.status === 'pendente');
-  u.filter((B) => B.status === 'concluida');
-  const V = useMemo(() => {
-    const B = new Set();
-    te.forEach((we) => {
-      if (we.data) {
-        B.add(String(we.data).slice(0, 7));
+  const estTotalCusto = rows.reduce((acc, item) => acc + item.totalCusto, 0);
+  const estTotalVenda = rows.reduce((acc, item) => acc + item.totalVenda, 0);
+  const estTotalLucro = rows.reduce((acc, item) => acc + item.lucro, 0);
+  const estMargemGeral = estTotalVenda > 0 ? (estTotalLucro / estTotalVenda) * 100 : 0;
+  const estTotalItens = rows.reduce((acc, item) => acc + item.quantidade, 0);
+  const vendasFinalizadas = vendas.filter((venda) => venda.status === 'finalizada');
+  const vendasCanceladas = vendas.filter((venda) => venda.status === 'cancelada');
+  const receitaRealizada = vendasFinalizadas.reduce((acc, venda) => acc + Number(venda.total || 0), 0);
+  const totalDescontos = vendasFinalizadas.reduce((acc, venda) => acc + Number(venda.desconto || 0), 0);
+  const ticketMedio = vendasFinalizadas.length > 0 ? receitaRealizada / vendasFinalizadas.length : 0;
+  const trocasPendentes = trocas.filter((troca) => troca.status === 'pendente');
+  trocas.filter((troca) => troca.status === 'concluida');
+  const mesesDisponiveis = useMemo(() => {
+    const meses = new Set();
+    vendasFinalizadas.forEach((venda) => {
+      if (venda.data) {
+        meses.add(String(venda.data).slice(0, 7));
       }
     });
-    s.forEach((we) => {
-      if (we.data) {
-        B.add(String(we.data).slice(0, 7));
+    despesas.forEach((despesa) => {
+      if (despesa.data) {
+        meses.add(String(despesa.data).slice(0, 7));
       }
     });
-    return Array.from(B).filter(Boolean).sort().reverse();
-  }, [te, s]);
-  const ce = (B) => P === 'todos' || (B || '').startsWith(P);
-  const L = te.filter((B) => ce(B.data));
-  const ae = s.filter((B) => ce(B.data));
-  const de = L.reduce((B, we) => B + Number(we.total || 0), 0);
-  const Se = L.reduce((B, we) => B + Number(we.desconto || 0), 0);
-  const N = ae.reduce((B, we) => B + Number(we.valor || 0), 0);
-  const W = L.reduce((B, we) => B + Number(we.valor_taxa_cartao || 0), 0);
-  const be = new Set(L.map((B) => B.id));
-  const ge = m
-    .filter((B) => be.has(B.venda_id))
-    .reduce((B, we) => {
-      const Fe = z[we.produto_id];
-      return B + custoTotalProduto(Fe) * Number(we.quantidade || 0);
+    return Array.from(meses).filter(Boolean).sort().reverse();
+  }, [vendasFinalizadas, despesas]);
+  const dataNoMesCaixa = (data) => filtroMesCaixa === 'todos' || (data || '').startsWith(filtroMesCaixa);
+  const vendasPeriodo = vendasFinalizadas.filter((venda) => dataNoMesCaixa(venda.data));
+  const despesasPeriodo = despesas.filter((despesa) => dataNoMesCaixa(despesa.data));
+  const receitaPeriodo = vendasPeriodo.reduce((acc, venda) => acc + Number(venda.total || 0), 0);
+  const descontosPeriodo = vendasPeriodo.reduce((acc, venda) => acc + Number(venda.desconto || 0), 0);
+  const totalDespesas = despesasPeriodo.reduce((acc, despesa) => acc + Number(despesa.valor || 0), 0);
+  const taxasCartao = vendasPeriodo.reduce((acc, venda) => acc + Number(venda.valor_taxa_cartao || 0), 0);
+  const idsVendasPeriodo = new Set(vendasPeriodo.map((venda) => venda.id));
+  const cpv = vendaItens
+    .filter((vendaItem) => idsVendasPeriodo.has(vendaItem.venda_id))
+    .reduce((acc, vendaItem) => {
+      const produtoItem = produtoMap[vendaItem.produto_id];
+      return acc + custoTotalProduto(produtoItem) * Number(vendaItem.quantidade || 0);
     }, 0);
-  const ke = de - W - ge;
-  const Te = ke - N;
-  const Z = {};
-  ae.forEach((B) => {
-    const we = B.categoria_nome || 'Sem categoria';
-    if (!Z[we]) {
-      Z[we] = 0;
+  const lucroBruto = receitaPeriodo - taxasCartao - cpv;
+  const saldoCaixa = lucroBruto - totalDespesas;
+  const despesasPorCat = {};
+  despesasPeriodo.forEach((despesa) => {
+    const categoria = despesa.categoria_nome || 'Sem categoria';
+    if (!despesasPorCat[categoria]) {
+      despesasPorCat[categoria] = 0;
     }
-    Z[we] += Number(B.valor || 0);
+    despesasPorCat[categoria] += Number(despesa.valor || 0);
   });
-  const se = (B) => A === 'todos' || (B || '').startsWith(A);
-  const Oe = te.filter((B) => se(B.data));
-  new Set(Oe.map((B) => B.id));
-  const Ae = Oe.reduce((B, we) => B + Number(we.total || 0), 0);
-  const $e = Oe.reduce((B, we) => B + Number(we.valor_taxa_cartao || 0), 0);
-  const qe = Ae - $e;
-  const Q = $e;
-  const R = Oe.reduce((B, we) => B + Number(we.desconto || 0), 0);
-  const ye = Oe.length > 0 ? Ae / Oe.length : 0;
-  const _e = j.filter((B) => se(B.data)).sort((B, we) => new Date(we.data) - new Date(B.data));
-  if (w)
+  const dataNoMesFaturamento = (data) =>
+    filtroMesFaturamento === 'todos' || (data || '').startsWith(filtroMesFaturamento);
+  const vendasFaturamento = vendasFinalizadas.filter((venda) => dataNoMesFaturamento(venda.data));
+  new Set(vendasFaturamento.map((venda) => venda.id));
+  const totalFaturado = vendasFaturamento.reduce((acc, venda) => acc + Number(venda.total || 0), 0);
+  const taxasFaturamento = vendasFaturamento.reduce(
+    (acc, venda) => acc + Number(venda.valor_taxa_cartao || 0),
+    0,
+  );
+  const liquidoFaturamento = totalFaturado - taxasFaturamento;
+  const taxaCartaoFaturamento = taxasFaturamento;
+  const descontosFaturamento = vendasFaturamento.reduce((acc, venda) => acc + Number(venda.desconto || 0), 0);
+  const ticketMedioFaturamento = vendasFaturamento.length > 0 ? totalFaturado / vendasFaturamento.length : 0;
+  const vendasFaturamentoOrdenadas = vendas
+    .filter((venda) => dataNoMesFaturamento(venda.data))
+    .sort((vendaA, vendaB) => new Date(vendaB.data) - new Date(vendaA.data));
+  if (erroCarga)
+    return (
+      <div
+        style={{
+          padding: 32,
+          color: 'var(--danger)',
+        }}
+      >
+        Não foi possível carregar o Controle de Caixa: {erroCarga}
+      </div>
+    );
+  if (loading)
     return (
       <div
         style={{
@@ -163,13 +181,13 @@ export default function ControleCaixa() {
         Carregando...
       </div>
     );
-  const je = (B) => ({
+  const tabStyle = (aba) => ({
     padding: '10px 20px',
-    background: i === B ? 'var(--accent)' : 'transparent',
-    color: i === B ? 'white' : 'var(--text-secondary)',
+    background: tab === aba ? 'var(--accent)' : 'transparent',
+    color: tab === aba ? 'white' : 'var(--text-secondary)',
     border: '1px solid var(--border)',
-    borderBottom: i === B ? '1px solid var(--accent)' : '1px solid var(--border)',
-    borderRadius: i === B ? '8px 8px 0 0' : 0,
+    borderBottom: tab === aba ? '1px solid var(--accent)' : '1px solid var(--border)',
+    borderRadius: tab === aba ? '8px 8px 0 0' : 0,
     cursor: 'pointer',
     fontSize: 14,
     marginBottom: -1,
@@ -194,20 +212,20 @@ export default function ControleCaixa() {
           flexWrap: 'wrap',
         }}
       >
-        <button style={je('estoque_total')} onClick={() => l('estoque_total')}>
+        <button style={tabStyle('estoque_total')} onClick={() => setTab('estoque_total')}>
           Estoque Total
         </button>
-        <button style={je('estoque_atual')} onClick={() => l('estoque_atual')}>
+        <button style={tabStyle('estoque_atual')} onClick={() => setTab('estoque_atual')}>
           Controle de Vendas
         </button>
-        <button style={je('receita_despesas')} onClick={() => l('receita_despesas')}>
+        <button style={tabStyle('receita_despesas')} onClick={() => setTab('receita_despesas')}>
           Receita x Despesas
         </button>
-        <button style={je('faturamento')} onClick={() => l('faturamento')}>
+        <button style={tabStyle('faturamento')} onClick={() => setTab('faturamento')}>
           Faturamento
         </button>
       </div>
-      {i === 'estoque_total' && (
+      {tab === 'estoque_total' && (
         <div>
           <div
             style={{
@@ -238,7 +256,7 @@ export default function ControleCaixa() {
                   fontWeight: 700,
                 }}
               >
-                {G}
+                {estTotalItens}
               </div>
               <div
                 style={{
@@ -246,7 +264,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {T.length} SKUs
+                {rows.length} SKUs
               </div>
             </div>
             <div
@@ -272,7 +290,7 @@ export default function ControleCaixa() {
                   color: 'var(--warning)',
                 }}
               >
-                {ee(q)}
+                {formatarMoeda(estTotalCusto)}
               </div>
               <div
                 style={{
@@ -306,7 +324,7 @@ export default function ControleCaixa() {
                   color: 'var(--accent)',
                 }}
               >
-                {ee(S)}
+                {formatarMoeda(estTotalVenda)}
               </div>
               <div
                 style={{
@@ -340,7 +358,7 @@ export default function ControleCaixa() {
                   color: 'var(--success)',
                 }}
               >
-                {ee(E)}
+                {formatarMoeda(estTotalLucro)}
               </div>
               <div
                 style={{
@@ -348,7 +366,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                Margem geral: {J(I)}
+                Margem geral: {formatarPercentual(estMargemGeral)}
               </div>
             </div>
           </div>
@@ -426,16 +444,16 @@ export default function ControleCaixa() {
                   </tr>
                 </thead>
                 <tbody>
-                  {T.map((B) => (
-                    <tr key={B.id}>
-                      <td>{B.produto_nome}</td>
+                  {rows.map((item) => (
+                    <tr key={item.id}>
+                      <td>{item.produto_nome}</td>
                       <td
                         style={{
                           color: 'var(--text-secondary)',
                           fontSize: 13,
                         }}
                       >
-                        {B.tamanho || '-'} / {B.cor || '-'}
+                        {item.tamanho || '-'} / {item.cor || '-'}
                       </td>
                       <td
                         style={{
@@ -443,21 +461,21 @@ export default function ControleCaixa() {
                           fontWeight: 600,
                         }}
                       >
-                        {B.quantidade}
+                        {item.quantidade}
                       </td>
                       <td
                         style={{
                           textAlign: 'right',
                         }}
                       >
-                        {ee(B.preco_custo)}
+                        {formatarMoeda(item.preco_custo)}
                       </td>
                       <td
                         style={{
                           textAlign: 'right',
                         }}
                       >
-                        {ee(B.preco_venda)}
+                        {formatarMoeda(item.preco_venda)}
                       </td>
                       <td
                         style={{
@@ -465,7 +483,7 @@ export default function ControleCaixa() {
                           color: 'var(--warning)',
                         }}
                       >
-                        {ee(B.totalCusto)}
+                        {formatarMoeda(item.totalCusto)}
                       </td>
                       <td
                         style={{
@@ -473,24 +491,24 @@ export default function ControleCaixa() {
                           color: 'var(--accent)',
                         }}
                       >
-                        {ee(B.totalVenda)}
+                        {formatarMoeda(item.totalVenda)}
                       </td>
                       <td
                         style={{
                           textAlign: 'right',
-                          color: B.lucro >= 0 ? 'var(--success)' : 'var(--danger)',
+                          color: item.lucro >= 0 ? 'var(--success)' : 'var(--danger)',
                           fontWeight: 600,
                         }}
                       >
-                        {ee(B.lucro)}
+                        {formatarMoeda(item.lucro)}
                       </td>
                       <td
                         style={{
                           textAlign: 'right',
-                          color: B.margem >= 0 ? 'var(--success)' : 'var(--danger)',
+                          color: item.margem >= 0 ? 'var(--success)' : 'var(--danger)',
                         }}
                       >
-                        {J(B.margem)}
+                        {formatarPercentual(item.margem)}
                       </td>
                     </tr>
                   ))}
@@ -509,7 +527,7 @@ export default function ControleCaixa() {
                         color: 'var(--warning)',
                       }}
                     >
-                      {ee(q)}
+                      {formatarMoeda(estTotalCusto)}
                     </td>
                     <td
                       style={{
@@ -517,7 +535,7 @@ export default function ControleCaixa() {
                         color: 'var(--accent)',
                       }}
                     >
-                      {ee(S)}
+                      {formatarMoeda(estTotalVenda)}
                     </td>
                     <td
                       style={{
@@ -525,7 +543,7 @@ export default function ControleCaixa() {
                         color: 'var(--success)',
                       }}
                     >
-                      {ee(E)}
+                      {formatarMoeda(estTotalLucro)}
                     </td>
                     <td
                       style={{
@@ -533,12 +551,12 @@ export default function ControleCaixa() {
                         color: 'var(--success)',
                       }}
                     >
-                      {J(I)}
+                      {formatarPercentual(estMargemGeral)}
                     </td>
                   </tr>
                 </tfoot>
               </table>
-              {T.length === 0 && (
+              {rows.length === 0 && (
                 <p
                   style={{
                     textAlign: 'center',
@@ -553,7 +571,7 @@ export default function ControleCaixa() {
           </div>
         </div>
       )}
-      {i === 'estoque_atual' && (
+      {tab === 'estoque_atual' && (
         <div>
           <div
             style={{
@@ -585,7 +603,7 @@ export default function ControleCaixa() {
                   color: 'var(--accent)',
                 }}
               >
-                {te.length}
+                {vendasFinalizadas.length}
               </div>
               <div
                 style={{
@@ -593,7 +611,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {oe.length} cancelada(s)
+                {vendasCanceladas.length} cancelada(s)
               </div>
             </div>
             <div
@@ -618,7 +636,7 @@ export default function ControleCaixa() {
                   color: 'var(--success)',
                 }}
               >
-                {ee(X)}
+                {formatarMoeda(receitaRealizada)}
               </div>
               <div
                 style={{
@@ -651,7 +669,7 @@ export default function ControleCaixa() {
                   color: 'var(--warning)',
                 }}
               >
-                {ee(ie)}
+                {formatarMoeda(ticketMedio)}
               </div>
               <div
                 style={{
@@ -684,7 +702,7 @@ export default function ControleCaixa() {
                   color: 'var(--danger)',
                 }}
               >
-                {ee(fe)}
+                {formatarMoeda(totalDescontos)}
               </div>
               <div
                 style={{
@@ -740,32 +758,32 @@ export default function ControleCaixa() {
                   </tr>
                 </thead>
                 <tbody>
-                  {[...j]
-                    .sort((B, we) => new Date(we.data) - new Date(B.data))
-                    .map((B) => (
-                      <tr key={B.id}>
+                  {[...vendas]
+                    .sort((vendaA, vendaB) => new Date(vendaB.data) - new Date(vendaA.data))
+                    .map((venda) => (
+                      <tr key={venda.id}>
                         <td
                           style={{
                             color: 'var(--text-secondary)',
                             fontSize: 12,
                           }}
                         >
-                          #{B.id}
+                          #{venda.id}
                         </td>
                         <td
                           style={{
                             fontSize: 12,
                           }}
                         >
-                          {new Date(B.data).toLocaleString('pt-BR')}
+                          {new Date(venda.data).toLocaleString('pt-BR')}
                         </td>
-                        <td>{B.cliente_nome || '-'}</td>
+                        <td>{venda.cliente_nome || '-'}</td>
                         <td
                           style={{
                             fontSize: 12,
                           }}
                         >
-                          {B.forma_pagamento || '-'}
+                          {venda.forma_pagamento || '-'}
                         </td>
                         <td
                           style={{
@@ -774,7 +792,7 @@ export default function ControleCaixa() {
                             fontSize: 12,
                           }}
                         >
-                          {Number(B.desconto || 0) > 0 ? ee(B.desconto) : '-'}
+                          {Number(venda.desconto || 0) > 0 ? formatarMoeda(venda.desconto) : '-'}
                         </td>
                         <td
                           style={{
@@ -783,19 +801,21 @@ export default function ControleCaixa() {
                             color: 'var(--success)',
                           }}
                         >
-                          {ee(B.total)}
+                          {formatarMoeda(venda.total)}
                         </td>
                         <td>
-                          {B.status === 'finalizada' && (
+                          {venda.status === 'finalizada' && (
                             <span className="badge badge-success">Finalizada</span>
                           )}
-                          {B.status === 'cancelada' && <span className="badge badge-danger">Cancelada</span>}
+                          {venda.status === 'cancelada' && (
+                            <span className="badge badge-danger">Cancelada</span>
+                          )}
                         </td>
                       </tr>
                     ))}
                 </tbody>
               </table>
-              {j.length === 0 && (
+              {vendas.length === 0 && (
                 <p
                   style={{
                     textAlign: 'center',
@@ -815,14 +835,14 @@ export default function ControleCaixa() {
               }}
             >
               Trocas e Devoluções
-              {K.length > 0 && (
+              {trocasPendentes.length > 0 && (
                 <span
                   className="badge badge-warning"
                   style={{
                     marginLeft: 10,
                   }}
                 >
-                  {K.length} pendente(s)
+                  {trocasPendentes.length} pendente(s)
                 </span>
               )}
             </h3>
@@ -843,7 +863,7 @@ export default function ControleCaixa() {
                   </tr>
                 </thead>
                 <tbody>
-                  {u.length === 0 ? (
+                  {trocas.length === 0 ? (
                     <tr>
                       <td
                         colSpan={5}
@@ -857,27 +877,27 @@ export default function ControleCaixa() {
                       </td>
                     </tr>
                   ) : (
-                    [...u]
-                      .sort((B, we) => new Date(we.criado_em) - new Date(B.criado_em))
-                      .map((B) => (
-                        <tr key={B.id}>
+                    [...trocas]
+                      .sort((trocaA, trocaB) => new Date(trocaB.criado_em) - new Date(trocaA.criado_em))
+                      .map((troca) => (
+                        <tr key={troca.id}>
                           <td
                             style={{
                               fontSize: 12,
                               color: 'var(--text-secondary)',
                             }}
                           >
-                            #{B.id}
+                            #{troca.id}
                           </td>
                           <td
                             style={{
                               fontSize: 12,
                             }}
                           >
-                            {B.criado_em ? new Date(B.criado_em).toLocaleString('pt-BR') : '-'}
+                            {troca.criado_em ? new Date(troca.criado_em).toLocaleString('pt-BR') : '-'}
                           </td>
                           <td>
-                            {B.tipo === 'troca' ? (
+                            {troca.tipo === 'troca' ? (
                               <span
                                 className="badge"
                                 style={{
@@ -896,14 +916,18 @@ export default function ControleCaixa() {
                               fontSize: 13,
                             }}
                           >
-                            {B.motivo}
+                            {troca.motivo}
                           </td>
                           <td>
-                            {B.status === 'pendente' && <span className="badge badge-warning">Pendente</span>}
-                            {B.status === 'concluida' && (
+                            {troca.status === 'pendente' && (
+                              <span className="badge badge-warning">Pendente</span>
+                            )}
+                            {troca.status === 'concluida' && (
                               <span className="badge badge-success">Concluída</span>
                             )}
-                            {B.status === 'recusada' && <span className="badge badge-danger">Recusada</span>}
+                            {troca.status === 'recusada' && (
+                              <span className="badge badge-danger">Recusada</span>
+                            )}
                           </td>
                         </tr>
                       ))
@@ -914,7 +938,7 @@ export default function ControleCaixa() {
           </div>
         </div>
       )}
-      {i === 'receita_despesas' && (
+      {tab === 'receita_despesas' && (
         <div>
           <div
             style={{
@@ -934,8 +958,8 @@ export default function ControleCaixa() {
               Período:
             </label>
             <select
-              value={P}
-              onChange={(B) => k(B.target.value)}
+              value={filtroMesCaixa}
+              onChange={(evt) => setFiltroMesCaixa(evt.target.value)}
               style={{
                 padding: '6px 10px',
                 fontSize: 14,
@@ -943,20 +967,20 @@ export default function ControleCaixa() {
               }}
             >
               <option value="todos">Todos os meses</option>
-              {V.map((B) => (
-                <option key={B} value={B}>
-                  {formatMesAno(B)}
+              {mesesDisponiveis.map((mes) => (
+                <option key={mes} value={mes}>
+                  {formatMesAno(mes)}
                 </option>
               ))}
             </select>
-            {P !== 'todos' && (
+            {filtroMesCaixa !== 'todos' && (
               <button
                 className="btn-secondary"
                 style={{
                   padding: '4px 12px',
                   fontSize: 12,
                 }}
-                onClick={() => k('todos')}
+                onClick={() => setFiltroMesCaixa('todos')}
               >
                 Limpar filtro
               </button>
@@ -992,7 +1016,7 @@ export default function ControleCaixa() {
                   color: 'var(--success)',
                 }}
               >
-                {ee(de)}
+                {formatarMoeda(receitaPeriodo)}
               </div>
               <div
                 style={{
@@ -1000,7 +1024,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {L.length} vendas finalizadas
+                {vendasPeriodo.length} vendas finalizadas
               </div>
             </div>
             <div
@@ -1026,7 +1050,7 @@ export default function ControleCaixa() {
                   color: 'var(--warning)',
                 }}
               >
-                {ee(ge)}
+                {formatarMoeda(cpv)}
               </div>
               <div
                 style={{
@@ -1059,7 +1083,7 @@ export default function ControleCaixa() {
                   color: 'var(--warning)',
                 }}
               >
-                {ee(W)}
+                {formatarMoeda(taxasCartao)}
               </div>
               <div
                 style={{
@@ -1067,7 +1091,9 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {de > 0 ? `${J((W / de) * 100)} da receita` : 'Sobre cartão'}
+                {receitaPeriodo > 0
+                  ? `${formatarPercentual((taxasCartao / receitaPeriodo) * 100)} da receita`
+                  : 'Sobre cartão'}
               </div>
             </div>
           </div>
@@ -1099,10 +1125,10 @@ export default function ControleCaixa() {
                 style={{
                   fontSize: 22,
                   fontWeight: 700,
-                  color: ke >= 0 ? 'var(--success)' : 'var(--danger)',
+                  color: lucroBruto >= 0 ? 'var(--success)' : 'var(--danger)',
                 }}
               >
-                {ee(ke)}
+                {formatarMoeda(lucroBruto)}
               </div>
               <div
                 style={{
@@ -1135,7 +1161,7 @@ export default function ControleCaixa() {
                   color: 'var(--danger)',
                 }}
               >
-                {ee(N)}
+                {formatarMoeda(totalDespesas)}
               </div>
               <div
                 style={{
@@ -1143,7 +1169,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {ae.length} despesa(s) registrada(s)
+                {despesasPeriodo.length} despesa(s) registrada(s)
               </div>
             </div>
             <div
@@ -1166,10 +1192,10 @@ export default function ControleCaixa() {
                 style={{
                   fontSize: 22,
                   fontWeight: 700,
-                  color: Te >= 0 ? 'var(--success)' : 'var(--danger)',
+                  color: saldoCaixa >= 0 ? 'var(--success)' : 'var(--danger)',
                 }}
               >
-                {ee(Te)}
+                {formatarMoeda(saldoCaixa)}
               </div>
               <div
                 style={{
@@ -1199,10 +1225,10 @@ export default function ControleCaixa() {
                 style={{
                   fontSize: 22,
                   fontWeight: 700,
-                  color: Te >= 0 ? 'var(--success)' : 'var(--danger)',
+                  color: saldoCaixa >= 0 ? 'var(--success)' : 'var(--danger)',
                 }}
               >
-                {de > 0 ? J((Te / de) * 100) : '—'}
+                {receitaPeriodo > 0 ? formatarPercentual((saldoCaixa / receitaPeriodo) * 100) : '—'}
               </div>
               <div
                 style={{
@@ -1214,7 +1240,7 @@ export default function ControleCaixa() {
               </div>
             </div>
           </div>
-          {de > 0 && (
+          {receitaPeriodo > 0 && (
             <div
               className="card"
               style={{
@@ -1248,28 +1274,28 @@ export default function ControleCaixa() {
                       color: 'var(--warning)',
                     }}
                   >
-                    CPV {J((ge / de) * 100)}
+                    CPV {formatarPercentual((cpv / receitaPeriodo) * 100)}
                   </span>
                   <span
                     style={{
                       color: 'var(--warning)',
                     }}
                   >
-                    Taxas {J((W / de) * 100)}
+                    Taxas {formatarPercentual((taxasCartao / receitaPeriodo) * 100)}
                   </span>
                   <span
                     style={{
                       color: 'var(--danger)',
                     }}
                   >
-                    Despesas {J((N / de) * 100)}
+                    Despesas {formatarPercentual((totalDespesas / receitaPeriodo) * 100)}
                   </span>
                   <span
                     style={{
                       color: 'var(--success)',
                     }}
                   >
-                    Saldo {J(Math.max(0, (Te / de) * 100))}
+                    Saldo {formatarPercentual(Math.max(0, (saldoCaixa / receitaPeriodo) * 100))}
                   </span>
                 </div>
                 <div
@@ -1283,7 +1309,7 @@ export default function ControleCaixa() {
                 >
                   <div
                     style={{
-                      width: `${Math.min(100, (ge / de) * 100)}%`,
+                      width: `${Math.min(100, (cpv / receitaPeriodo) * 100)}%`,
                       background: 'var(--warning)',
                       transition: 'width 0.4s',
                       opacity: 0.6,
@@ -1291,14 +1317,14 @@ export default function ControleCaixa() {
                   />
                   <div
                     style={{
-                      width: `${Math.min(100, (W / de) * 100)}%`,
+                      width: `${Math.min(100, (taxasCartao / receitaPeriodo) * 100)}%`,
                       background: 'var(--warning)',
                       transition: 'width 0.4s',
                     }}
                   />
                   <div
                     style={{
-                      width: `${Math.min(100, (N / de) * 100)}%`,
+                      width: `${Math.min(100, (totalDespesas / receitaPeriodo) * 100)}%`,
                       background: 'var(--danger)',
                       transition: 'width 0.4s',
                     }}
@@ -1356,11 +1382,11 @@ export default function ControleCaixa() {
                     </tr>
                   </thead>
                   <tbody>
-                    {Object.entries(Z)
-                      .sort((B, we) => we[1] - B[1])
-                      .map(([B, we]) => (
-                        <tr key={B}>
-                          <td>{B}</td>
+                    {Object.entries(despesasPorCat)
+                      .sort((entradaA, entradaB) => entradaB[1] - entradaA[1])
+                      .map(([categoria, valor]) => (
+                        <tr key={categoria}>
+                          <td>{categoria}</td>
                           <td
                             style={{
                               textAlign: 'right',
@@ -1368,7 +1394,7 @@ export default function ControleCaixa() {
                               fontWeight: 600,
                             }}
                           >
-                            {ee(we)}
+                            {formatarMoeda(valor)}
                           </td>
                           <td
                             style={{
@@ -1377,11 +1403,11 @@ export default function ControleCaixa() {
                               color: 'var(--text-secondary)',
                             }}
                           >
-                            {de > 0 ? J((we / de) * 100) : '—'}
+                            {receitaPeriodo > 0 ? formatarPercentual((valor / receitaPeriodo) * 100) : '—'}
                           </td>
                         </tr>
                       ))}
-                    {ae.length === 0 && (
+                    {despesasPeriodo.length === 0 && (
                       <tr>
                         <td
                           colSpan={3}
@@ -1396,7 +1422,7 @@ export default function ControleCaixa() {
                       </tr>
                     )}
                   </tbody>
-                  {ae.length > 0 && (
+                  {despesasPeriodo.length > 0 && (
                     <tfoot>
                       <tr
                         style={{
@@ -1411,7 +1437,7 @@ export default function ControleCaixa() {
                             color: 'var(--danger)',
                           }}
                         >
-                          {ee(N)}
+                          {formatarMoeda(totalDespesas)}
                         </td>
                         <td
                           style={{
@@ -1420,7 +1446,9 @@ export default function ControleCaixa() {
                             fontSize: 12,
                           }}
                         >
-                          {de > 0 ? J((N / de) * 100) : '—'}
+                          {receitaPeriodo > 0
+                            ? formatarPercentual((totalDespesas / receitaPeriodo) * 100)
+                            : '—'}
                         </td>
                       </tr>
                     </tfoot>
@@ -1456,7 +1484,7 @@ export default function ControleCaixa() {
                         borderBottom: '1px solid var(--border)',
                       }}
                     >
-                      {ee(de)}
+                      {formatarMoeda(receitaPeriodo)}
                     </td>
                   </tr>
                   <tr>
@@ -1478,7 +1506,7 @@ export default function ControleCaixa() {
                         borderBottom: '1px solid var(--border)',
                       }}
                     >
-                      {ee(ge)}
+                      {formatarMoeda(cpv)}
                     </td>
                   </tr>
                   <tr>
@@ -1499,7 +1527,7 @@ export default function ControleCaixa() {
                         borderBottom: '1px solid var(--border)',
                       }}
                     >
-                      {ee(W)}
+                      {formatarMoeda(taxasCartao)}
                     </td>
                   </tr>
                   <tr
@@ -1520,10 +1548,10 @@ export default function ControleCaixa() {
                         textAlign: 'right',
                         padding: '10px 8px',
                         borderBottom: '1px solid var(--border)',
-                        color: ke >= 0 ? 'var(--success)' : 'var(--danger)',
+                        color: lucroBruto >= 0 ? 'var(--success)' : 'var(--danger)',
                       }}
                     >
-                      {ee(ke)}
+                      {formatarMoeda(lucroBruto)}
                     </td>
                   </tr>
                   <tr>
@@ -1544,7 +1572,7 @@ export default function ControleCaixa() {
                         borderBottom: '1px solid var(--border)',
                       }}
                     >
-                      {ee(N)}
+                      {formatarMoeda(totalDespesas)}
                     </td>
                   </tr>
                   <tr>
@@ -1568,7 +1596,7 @@ export default function ControleCaixa() {
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      {ee(Se)}
+                      {formatarMoeda(descontosPeriodo)}
                     </td>
                   </tr>
                   <tr
@@ -1588,10 +1616,10 @@ export default function ControleCaixa() {
                       style={{
                         textAlign: 'right',
                         padding: '12px 8px',
-                        color: Te >= 0 ? 'var(--success)' : 'var(--danger)',
+                        color: saldoCaixa >= 0 ? 'var(--success)' : 'var(--danger)',
                       }}
                     >
-                      {ee(Te)}
+                      {formatarMoeda(saldoCaixa)}
                     </td>
                   </tr>
                 </tbody>
@@ -1610,7 +1638,7 @@ export default function ControleCaixa() {
           </div>
         </div>
       )}
-      {i === 'faturamento' && (
+      {tab === 'faturamento' && (
         <div>
           <div
             style={{
@@ -1630,8 +1658,8 @@ export default function ControleCaixa() {
               Período:
             </label>
             <select
-              value={A}
-              onChange={(B) => $(B.target.value)}
+              value={filtroMesFaturamento}
+              onChange={(evt) => setFiltroMesFaturamento(evt.target.value)}
               style={{
                 padding: '6px 10px',
                 fontSize: 14,
@@ -1639,20 +1667,20 @@ export default function ControleCaixa() {
               }}
             >
               <option value="todos">Todos os meses</option>
-              {V.map((B) => (
-                <option key={B} value={B}>
-                  {formatMesAno(B)}
+              {mesesDisponiveis.map((mes) => (
+                <option key={mes} value={mes}>
+                  {formatMesAno(mes)}
                 </option>
               ))}
             </select>
-            {A !== 'todos' && (
+            {filtroMesFaturamento !== 'todos' && (
               <button
                 className="btn-secondary"
                 style={{
                   padding: '4px 12px',
                   fontSize: 12,
                 }}
-                onClick={() => $('todos')}
+                onClick={() => setFiltroMesFaturamento('todos')}
               >
                 Limpar filtro
               </button>
@@ -1688,7 +1716,7 @@ export default function ControleCaixa() {
                   color: 'var(--accent)',
                 }}
               >
-                {ee(Ae)}
+                {formatarMoeda(totalFaturado)}
               </div>
               <div
                 style={{
@@ -1696,7 +1724,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {Oe.length} venda(s) finalizada(s)
+                {vendasFaturamento.length} venda(s) finalizada(s)
               </div>
             </div>
             <div
@@ -1722,7 +1750,7 @@ export default function ControleCaixa() {
                   color: 'var(--success)',
                 }}
               >
-                {ee(qe)}
+                {formatarMoeda(liquidoFaturamento)}
               </div>
               <div
                 style={{
@@ -1730,7 +1758,7 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                Taxa cartão: {ee($e)}
+                Taxa cartão: {formatarMoeda(taxasFaturamento)}
               </div>
             </div>
             <div
@@ -1755,7 +1783,7 @@ export default function ControleCaixa() {
                   color: 'var(--warning)',
                 }}
               >
-                {ee(ye)}
+                {formatarMoeda(ticketMedioFaturamento)}
               </div>
               <div
                 style={{
@@ -1788,7 +1816,7 @@ export default function ControleCaixa() {
                   color: 'var(--danger)',
                 }}
               >
-                {ee(R)}
+                {formatarMoeda(descontosFaturamento)}
               </div>
               <div
                 style={{
@@ -1796,7 +1824,9 @@ export default function ControleCaixa() {
                   color: 'var(--text-secondary)',
                 }}
               >
-                {Ae > 0 ? `${J((R / Ae) * 100)} do faturado` : '—'}
+                {totalFaturado > 0
+                  ? `${formatarPercentual((descontosFaturamento / totalFaturado) * 100)} do faturado`
+                  : '—'}
               </div>
             </div>
           </div>
@@ -1855,47 +1885,47 @@ export default function ControleCaixa() {
                   </tr>
                 </thead>
                 <tbody>
-                  {_e.map((B) => {
-                    const we = B.status === 'cancelada' || B.status === 'devolvida';
-                    const Fe = Number(B.valor_taxa_cartao || 0);
-                    const Ze = Number(B.total || 0) - Fe;
-                    const dt = we
+                  {vendasFaturamentoOrdenadas.map((venda) => {
+                    const vendaInativa = venda.status === 'cancelada' || venda.status === 'devolvida';
+                    const taxaCartao = Number(venda.valor_taxa_cartao || 0);
+                    const liquido = Number(venda.total || 0) - taxaCartao;
+                    const estiloLinha = vendaInativa
                       ? {
                           textDecoration: 'line-through',
                           opacity: 0.6,
                         }
                       : {};
                     return (
-                      <tr key={B.id} style={dt}>
+                      <tr key={venda.id} style={estiloLinha}>
                         <td
                           style={{
                             color: 'var(--text-secondary)',
                             fontSize: 12,
                           }}
                         >
-                          #{B.id}
+                          #{venda.id}
                         </td>
                         <td
                           style={{
                             fontSize: 12,
                           }}
                         >
-                          {new Date(B.data).toLocaleString('pt-BR')}
+                          {new Date(venda.data).toLocaleString('pt-BR')}
                         </td>
-                        <td>{B.cliente_nome || '-'}</td>
+                        <td>{venda.cliente_nome || '-'}</td>
                         <td
                           style={{
                             fontSize: 12,
                           }}
                         >
-                          {B.vendedor_nome || B.usuario_nome || '-'}
+                          {venda.vendedor_nome || venda.usuario_nome || '-'}
                         </td>
                         <td
                           style={{
                             fontSize: 12,
                           }}
                         >
-                          {B.forma_pagamento || '-'}
+                          {venda.forma_pagamento || '-'}
                         </td>
                         <td
                           style={{
@@ -1903,7 +1933,7 @@ export default function ControleCaixa() {
                             fontSize: 12,
                           }}
                         >
-                          {B.parcelas || '-'}
+                          {venda.parcelas || '-'}
                         </td>
                         <td
                           style={{
@@ -1911,7 +1941,7 @@ export default function ControleCaixa() {
                             fontWeight: 600,
                           }}
                         >
-                          {ee(B.total)}
+                          {formatarMoeda(venda.total)}
                         </td>
                         <td
                           style={{
@@ -1919,9 +1949,9 @@ export default function ControleCaixa() {
                             fontSize: 12,
                             color: 'var(--warning)',
                           }}
-                          title={`Taxa cartão: ${ee(Fe)}`}
+                          title={`Taxa cartão: ${formatarMoeda(taxaCartao)}`}
                         >
-                          {Fe > 0 ? ee(Fe) : '-'}
+                          {taxaCartao > 0 ? formatarMoeda(taxaCartao) : '-'}
                         </td>
                         <td
                           style={{
@@ -1930,14 +1960,16 @@ export default function ControleCaixa() {
                             color: 'var(--success)',
                           }}
                         >
-                          {ee(Ze)}
+                          {formatarMoeda(liquido)}
                         </td>
                         <td>
-                          {B.status === 'finalizada' && (
+                          {venda.status === 'finalizada' && (
                             <span className="badge badge-success">Finalizada</span>
                           )}
-                          {B.status === 'cancelada' && <span className="badge badge-danger">Cancelada</span>}
-                          {B.status === 'devolvida' && (
+                          {venda.status === 'cancelada' && (
+                            <span className="badge badge-danger">Cancelada</span>
+                          )}
+                          {venda.status === 'devolvida' && (
                             <span
                               className="badge"
                               style={{
@@ -1953,7 +1985,7 @@ export default function ControleCaixa() {
                     );
                   })}
                 </tbody>
-                {Oe.length > 0 && (
+                {vendasFaturamento.length > 0 && (
                   <tfoot>
                     <tr
                       style={{
@@ -1962,7 +1994,7 @@ export default function ControleCaixa() {
                       }}
                     >
                       <td colSpan={6}>
-                        TOTAL ({Oe.length} venda{Oe.length === 1 ? '' : 's'})
+                        TOTAL ({vendasFaturamento.length} venda{vendasFaturamento.length === 1 ? '' : 's'})
                       </td>
                       <td
                         style={{
@@ -1970,7 +2002,7 @@ export default function ControleCaixa() {
                           color: 'var(--accent)',
                         }}
                       >
-                        {ee(Ae)}
+                        {formatarMoeda(totalFaturado)}
                       </td>
                       <td
                         style={{
@@ -1978,7 +2010,7 @@ export default function ControleCaixa() {
                           color: 'var(--warning)',
                         }}
                       >
-                        {ee(Q)}
+                        {formatarMoeda(taxaCartaoFaturamento)}
                       </td>
                       <td
                         style={{
@@ -1986,14 +2018,14 @@ export default function ControleCaixa() {
                           color: 'var(--success)',
                         }}
                       >
-                        {ee(qe)}
+                        {formatarMoeda(liquidoFaturamento)}
                       </td>
                       <td />
                     </tr>
                   </tfoot>
                 )}
               </table>
-              {_e.length === 0 && (
+              {vendasFaturamentoOrdenadas.length === 0 && (
                 <p
                   style={{
                     textAlign: 'center',

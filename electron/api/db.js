@@ -246,7 +246,13 @@ const db = {
     // risco de instâncias rodando indefinidamente com a senha padrão pública
     // (que está no README e no CLAUDE.md).
     const admin = sqlite.prepare("SELECT * FROM usuarios WHERE login = ? LIMIT 1").get('admin');
-    if (!admin) {
+    // Só semeia quando NÃO existe nenhum administrador. Antes bastava o login
+    // "admin" não existir — renomear o admin fazia nascer outro com a senha
+    // padrão pública no boot seguinte.
+    const algumAdmin = sqlite.prepare("SELECT 1 FROM usuarios WHERE cargo = 'admin' AND ativo = 1 LIMIT 1").get();
+    if (!admin && algumAdmin) {
+      // nada a fazer
+    } else if (!admin) {
       const hash = bcrypt.hashSync('admin123', 10);
       sqlite.prepare(
         `INSERT INTO usuarios (nome, login, senha_hash, cargo, ativo, criado_em, senha_temporaria)

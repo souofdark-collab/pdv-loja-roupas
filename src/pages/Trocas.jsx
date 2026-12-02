@@ -4,29 +4,28 @@ import { getErrorMessage } from '../utils/errors';
 import { fuzzyMatch } from '../utils/fuzzySearch';
 import { exportPDF } from '../utils/pdfExport';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 function ProdutoSearch({ produtos, value, onChange, placeholder, autoFocus }) {
-  const [p, j] = useState('');
-  const [g, m] = useState(false);
-  const a = produtos.find((d) => String(d.id) === String(value));
-  const s = p ? produtos.filter((d) => fuzzyMatch(d.nome, p)) : produtos;
+  const [busca, setBusca] = useState('');
+  const [aberto, setAberto] = useState(false);
+  const selecionado = produtos.find((produto) => String(produto.id) === String(value));
+  const filtrados = busca ? produtos.filter((produto) => fuzzyMatch(produto.nome, busca)) : produtos;
   return (
     <div>
       <input
-        value={g ? p : a ? a.nome : ''}
-        placeholder={a ? a.nome : placeholder || 'Buscar produto...'}
+        value={aberto ? busca : selecionado ? selecionado.nome : ''}
+        placeholder={selecionado ? selecionado.nome : placeholder || 'Buscar produto...'}
         autoFocus={autoFocus}
         onFocus={() => {
-          m(true);
-          j('');
+          setAberto(true);
+          setBusca('');
         }}
-        onChange={(d) => {
-          j(d.target.value);
-          m(true);
+        onChange={(evt) => {
+          setBusca(evt.target.value);
+          setAberto(true);
         }}
-        onBlur={() => setTimeout(() => m(false), 150)}
+        onBlur={() => setTimeout(() => setAberto(false), 150)}
       />
-      {g && (
+      {aberto && (
         <div
           style={{
             marginTop: 4,
@@ -41,8 +40,8 @@ function ProdutoSearch({ produtos, value, onChange, placeholder, autoFocus }) {
             <div
               onMouseDown={() => {
                 onChange('');
-                m(false);
-                j('');
+                setAberto(false);
+                setBusca('');
               }}
               style={{
                 padding: '8px 10px',
@@ -55,7 +54,7 @@ function ProdutoSearch({ produtos, value, onChange, placeholder, autoFocus }) {
               Limpar seleção
             </div>
           )}
-          {s.length === 0 ? (
+          {filtrados.length === 0 ? (
             <div
               style={{
                 padding: '8px 10px',
@@ -66,13 +65,13 @@ function ProdutoSearch({ produtos, value, onChange, placeholder, autoFocus }) {
               Nenhum produto encontrado
             </div>
           ) : (
-            s.slice(0, 100).map((d) => (
+            filtrados.slice(0, 100).map((produto) => (
               <div
-                key={d.id}
+                key={produto.id}
                 onMouseDown={() => {
-                  onChange(String(d.id));
-                  m(false);
-                  j('');
+                  onChange(String(produto.id));
+                  setAberto(false);
+                  setBusca('');
                 }}
                 style={{
                   padding: '8px 10px',
@@ -81,7 +80,7 @@ function ProdutoSearch({ produtos, value, onChange, placeholder, autoFocus }) {
                   fontSize: 14,
                 }}
               >
-                {d.nome}
+                {produto.nome}
               </div>
             ))
           )}
@@ -90,34 +89,40 @@ function ProdutoSearch({ produtos, value, onChange, placeholder, autoFocus }) {
     </div>
   );
 }
-
 function EstoqueSearch({ estoque, produtos, value, onChange, placeholder }) {
-  const [p, j] = useState('');
-  const [g, m] = useState(false);
-  const a = estoque.filter((w) => w.quantidade > 0);
-  const s = (w) => {
-    const _ = produtos.find((P) => P.id === w.produto_id);
-    return _ ? _.nome : w.produto_nome || `#${w.produto_id}`;
+  const [busca, setBusca] = useState('');
+  const [aberto, setAberto] = useState(false);
+  const disponiveis = estoque.filter((item) => item.quantidade > 0);
+  const nomeProduto = (item) => {
+    const produtoEncontrado = produtos.find((produto) => produto.id === item.produto_id);
+    return produtoEncontrado ? produtoEncontrado.nome : item.produto_nome || `#${item.produto_id}`;
   };
-  const d = (w) => `${s(w)} (${w.tamanho || '-'}/${w.cor || '-'}) — disp: ${w.quantidade}`;
-  const u = a.find((w) => String(w.id) === String(value));
-  const v = p ? a.filter((w) => fuzzyMatch(`${s(w)} ${w.tamanho || ''} ${w.cor || ''}`, p)) : a;
+  const descricaoItem = (item) =>
+    `${nomeProduto(item)} (${item.tamanho || '-'}/${item.cor || '-'}) — disp: ${item.quantidade}`;
+  const selecionado = disponiveis.find((item) => String(item.id) === String(value));
+  const filtrados = busca
+    ? disponiveis.filter((item) =>
+        fuzzyMatch(`${nomeProduto(item)} ${item.tamanho || ''} ${item.cor || ''}`, busca),
+      )
+    : disponiveis;
   return (
     <div>
       <input
-        value={g ? p : u ? d(u) : ''}
-        placeholder={u ? d(u) : placeholder || 'Buscar por nome, tamanho ou cor...'}
+        value={aberto ? busca : selecionado ? descricaoItem(selecionado) : ''}
+        placeholder={
+          selecionado ? descricaoItem(selecionado) : placeholder || 'Buscar por nome, tamanho ou cor...'
+        }
         onFocus={() => {
-          m(true);
-          j('');
+          setAberto(true);
+          setBusca('');
         }}
-        onChange={(w) => {
-          j(w.target.value);
-          m(true);
+        onChange={(evt) => {
+          setBusca(evt.target.value);
+          setAberto(true);
         }}
-        onBlur={() => setTimeout(() => m(false), 150)}
+        onBlur={() => setTimeout(() => setAberto(false), 150)}
       />
-      {g && (
+      {aberto && (
         <div
           style={{
             marginTop: 4,
@@ -132,8 +137,8 @@ function EstoqueSearch({ estoque, produtos, value, onChange, placeholder }) {
             <div
               onMouseDown={() => {
                 onChange('');
-                m(false);
-                j('');
+                setAberto(false);
+                setBusca('');
               }}
               style={{
                 padding: '8px 10px',
@@ -146,7 +151,7 @@ function EstoqueSearch({ estoque, produtos, value, onChange, placeholder }) {
               Limpar seleção
             </div>
           )}
-          {v.length === 0 ? (
+          {filtrados.length === 0 ? (
             <div
               style={{
                 padding: '8px 10px',
@@ -157,13 +162,13 @@ function EstoqueSearch({ estoque, produtos, value, onChange, placeholder }) {
               Nenhum item encontrado
             </div>
           ) : (
-            v.slice(0, 100).map((w) => (
+            filtrados.slice(0, 100).map((item) => (
               <div
-                key={w.id}
+                key={item.id}
                 onMouseDown={() => {
-                  onChange(String(w.id));
-                  m(false);
-                  j('');
+                  onChange(String(item.id));
+                  setAberto(false);
+                  setBusca('');
                 }}
                 style={{
                   padding: '8px 10px',
@@ -172,7 +177,7 @@ function EstoqueSearch({ estoque, produtos, value, onChange, placeholder }) {
                   fontSize: 14,
                 }}
               >
-                {d(w)}
+                {descricaoItem(item)}
               </div>
             ))
           )}
@@ -181,14 +186,13 @@ function EstoqueSearch({ estoque, produtos, value, onChange, placeholder }) {
     </div>
   );
 }
-
 export default function Trocas({ user }) {
-  const [l, f] = useState([]);
-  const [h, y] = useState([]);
-  const [p, j] = useState([]);
-  const [g, m] = useState(false);
-  const [a, s] = useState([]);
-  const [d, u] = useState({
+  const [trocas, setTrocas] = useState([]);
+  const [vendas, setVendas] = useState([]);
+  const [produtos, setProdutos] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [estoque, setEstoque] = useState([]);
+  const [form, setForm] = useState({
     venda_id: '',
     produto_id: '',
     motivo: '',
@@ -196,48 +200,48 @@ export default function Trocas({ user }) {
     novo_estoque_id: '',
     observacao: '',
   });
-  const [v, w] = useState([]);
-  const [_, P] = useState('todas');
+  const [itensVenda, setItensVenda] = useState([]);
+  const [filter, setFilter] = useState('todas');
   const { askInput, showAlert, withLoading, modalEl } = useModal();
-  useEscapeKey(g, () => q());
+  useEscapeKey(showForm, () => fecharModal());
   useEffect(() => {
-    z();
+    loadData();
   }, []);
   useEffect(() => {
-    if (!d.venda_id) {
-      w([]);
+    if (!form.venda_id) {
+      setItensVenda([]);
       return;
     }
-    let X = false;
+    let cancelado = false;
     window.api
-      .get(`/api/vendas/${d.venda_id}`)
-      .then((fe) => {
-        if (!X) {
-          w(fe.itens || []);
+      .get(`/api/vendas/${form.venda_id}`)
+      .then((venda) => {
+        if (!cancelado) {
+          setItensVenda(venda.itens || []);
         }
       })
       .catch(() => {
-        if (!X) {
-          w([]);
+        if (!cancelado) {
+          setItensVenda([]);
         }
       });
     return () => {
-      X = true;
+      cancelado = true;
     };
-  }, [d.venda_id]);
-  const J = useMemo(() => {
-    if (!d.venda_id || v.length === 0) return p;
-    const X = new Set(v.map((fe) => fe.produto_id));
-    return p.filter((fe) => X.has(fe.id));
-  }, [d.venda_id, v, p]);
-  const z = () => {
-    window.api.get('/api/trocas').then(f);
-    window.api.get('/api/vendas').then(y);
-    window.api.get('/api/produtos').then(j);
-    window.api.get('/api/estoque').then(s);
+  }, [form.venda_id]);
+  const produtosDisponiveis = useMemo(() => {
+    if (!form.venda_id || itensVenda.length === 0) return produtos;
+    const idsProdutos = new Set(itensVenda.map((item) => item.produto_id));
+    return produtos.filter((produto) => idsProdutos.has(produto.id));
+  }, [form.venda_id, itensVenda, produtos]);
+  const loadData = () => {
+    window.api.get('/api/trocas').then(setTrocas);
+    window.api.get('/api/vendas').then(setVendas);
+    window.api.get('/api/produtos').then(setProdutos);
+    window.api.get('/api/estoque').then(setEstoque);
   };
-  const T = () => {
-    u({
+  const limparForm = () => {
+    setForm({
       venda_id: '',
       produto_id: '',
       motivo: '',
@@ -246,61 +250,70 @@ export default function Trocas({ user }) {
       observacao: '',
     });
   };
-  const q = () => {
-    T();
-    m(false);
+  const fecharModal = () => {
+    limparForm();
+    setShowForm(false);
   };
-  const S = async (X) => {
-    if ((X.preventDefault(), !d.produto_id)) {
+  const handleSubmit = async (evt) => {
+    if ((evt.preventDefault(), !form.produto_id)) {
       showAlert('Selecione o produto a ser trocado/devolvido.', {
         title: 'Campo obrigatório',
         danger: true,
       });
       return;
     }
+    if ((form.tipo || 'troca') === 'troca' && !form.novo_estoque_id) {
+      showAlert('Escolha o item que o cliente vai levar na troca.', {
+        title: 'Campo obrigatório',
+        danger: true,
+      });
+      return;
+    }
     try {
-      const fe = d.novo_estoque_id ? a.find((ie) => String(ie.id) === String(d.novo_estoque_id)) : null;
+      const novoEstoque = form.novo_estoque_id
+        ? estoque.find((item) => String(item.id) === String(form.novo_estoque_id))
+        : null;
       await withLoading('Registrando troca...', () =>
         window.api.post('/api/trocas', {
-          ...d,
-          venda_id: d.venda_id ? Number(d.venda_id) : null,
-          produto_id: Number(d.produto_id),
-          novo_estoque_id: fe ? fe.id : null,
-          novo_produto_id: fe ? fe.produto_id : null,
+          ...form,
+          venda_id: form.venda_id ? Number(form.venda_id) : null,
+          produto_id: Number(form.produto_id),
+          novo_estoque_id: novoEstoque ? novoEstoque.id : null,
+          novo_produto_id: novoEstoque ? novoEstoque.produto_id : null,
           usuario_id: user.id,
         }),
       );
-      T();
-      m(false);
-      z();
-    } catch (fe) {
-      const ie = getErrorMessage(fe);
-      showAlert(ie, {
+      limparForm();
+      setShowForm(false);
+      loadData();
+    } catch (err) {
+      const mensagem = getErrorMessage(err);
+      showAlert(mensagem, {
         title: 'Erro ao salvar',
         danger: true,
       });
     }
   };
-  const E = async (X, fe) => {
-    const ie = async (K) => {
+  const handleStatus = async (trocaId, novoStatus) => {
+    const enviarAtualizacao = async (dados) => {
       try {
-        await withLoading('Atualizando troca...', () => window.api.put(`/api/trocas/${X}`, K));
-        z();
-      } catch (V) {
-        const ce = getErrorMessage(V);
-        showAlert(ce, {
+        await withLoading('Atualizando troca...', () => window.api.put(`/api/trocas/${trocaId}`, dados));
+        loadData();
+      } catch (err) {
+        const mensagem = getErrorMessage(err);
+        showAlert(mensagem, {
           title: 'Erro ao atualizar',
           danger: true,
         });
       }
     };
-    if (fe === 'recusada') {
+    if (novoStatus === 'recusada') {
       askInput(
         'Motivo da recusa',
-        async (K) => {
-          await ie({
+        async (motivo) => {
+          await enviarAtualizacao({
             status: 'recusada',
-            observacao: K || undefined,
+            observacao: motivo || undefined,
           });
         },
         {
@@ -311,34 +324,37 @@ export default function Trocas({ user }) {
         },
       );
     } else {
-      await ie({
-        status: fe,
+      await enviarAtualizacao({
+        status: novoStatus,
       });
     }
   };
-  const I = (X) => `R$ ${Number(X).toFixed(2)}`;
-  const G = () => {
-    const X = ['#', 'Data', 'Tipo', 'Produto', 'Motivo', 'Status', 'Obs.'];
-    const fe = te.map((K) => [
-      K.id,
-      K.criado_em ? new Date(K.criado_em).toLocaleString('pt-BR') : '-',
-      K.tipo === 'troca' ? 'Troca' : 'Devolução',
-      (p.find((V) => V.id === K.produto_id) || {}).nome || '-',
-      K.motivo,
-      K.status === 'pendente' ? 'Pendente' : K.status === 'concluida' ? 'Concluída' : 'Recusada',
-      K.observacao || '-',
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
+  const exportToPDF = () => {
+    const cabecalhos = ['#', 'Data', 'Tipo', 'Produto', 'Motivo', 'Status', 'Obs.'];
+    const linhas = filtered.map((troca) => [
+      troca.id,
+      troca.criado_em ? new Date(troca.criado_em).toLocaleString('pt-BR') : '-',
+      troca.tipo === 'troca' ? 'Troca' : 'Devolução',
+      (produtos.find((produto) => produto.id === troca.produto_id) || {}).nome || '-',
+      troca.motivo,
+      troca.status === 'pendente' ? 'Pendente' : troca.status === 'concluida' ? 'Concluída' : 'Recusada',
+      troca.observacao || '-',
     ]);
-    const ie = _ === 'todas' ? 'Controle de Trocas' : `Trocas - ${_.charAt(0).toUpperCase() + _.slice(1)}`;
+    const titulo =
+      filter === 'todas'
+        ? 'Controle de Trocas'
+        : `Trocas - ${filter.charAt(0).toUpperCase() + filter.slice(1)}`;
     exportPDF({
-      title: ie,
-      headers: X,
-      data: fe,
-      footer: `${te.length} trocas | ${oe} pendente(s)`,
+      title: titulo,
+      headers: cabecalhos,
+      data: linhas,
+      footer: `${filtered.length} trocas | ${pendentes} pendente(s)`,
       filename: `trocas-${new Date().toISOString().split('T')[0]}.pdf`,
     });
   };
-  const te = _ === 'todas' ? l : l.filter((X) => X.status === _);
-  const oe = l.filter((X) => X.status === 'pendente').length;
+  const filtered = filter === 'todas' ? trocas : trocas.filter((troca) => troca.status === filter);
+  const pendentes = trocas.filter((troca) => troca.status === 'pendente').length;
   return (
     <div>
       <div
@@ -351,14 +367,14 @@ export default function Trocas({ user }) {
       >
         <h1>
           Controle de Trocas{' '}
-          {oe > 0 && (
+          {pendentes > 0 && (
             <span
               className="badge badge-warning"
               style={{
                 marginLeft: 8,
               }}
             >
-              {oe} pendente(s)
+              {pendentes} pendente(s)
             </span>
           )}
         </h1>
@@ -368,25 +384,25 @@ export default function Trocas({ user }) {
             gap: 8,
           }}
         >
-          <button className="btn-secondary" onClick={G}>
+          <button className="btn-secondary" onClick={exportToPDF}>
             Exportar PDF
           </button>
           <button
             className="btn-primary"
             onClick={() => {
-              T();
-              m(true);
+              limparForm();
+              setShowForm(true);
             }}
           >
             + Nova Troca/Devolução
           </button>
         </div>
       </div>
-      {g && (
+      {showForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(X) => X.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 760,
               width: '92vw',
@@ -401,25 +417,25 @@ export default function Trocas({ user }) {
             >
               Registrar Troca ou Devolução
             </h3>
-            <form onSubmit={S}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
                 <div className="form-group">
                   <label>Venda Referente</label>
                   <select
-                    value={d.venda_id}
-                    onChange={(X) =>
-                      u({
-                        ...d,
-                        venda_id: X.target.value,
+                    value={form.venda_id}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        venda_id: evt.target.value,
                         produto_id: '',
                       })
                     }
                     autoFocus
                   >
                     <option value="">Sem venda (avulso)</option>
-                    {h.slice(0, 50).map((X) => (
-                      <option key={X.id} value={X.id}>
-                        #{X.id} - {X.cliente_nome || 'Sem cliente'} - {I(X.total)}
+                    {vendas.slice(0, 50).map((venda) => (
+                      <option key={venda.id} value={venda.id}>
+                        #{venda.id} - {venda.cliente_nome || 'Sem cliente'} - {formatCurrency(venda.total)}
                       </option>
                     ))}
                   </select>
@@ -427,11 +443,11 @@ export default function Trocas({ user }) {
                 <div className="form-group">
                   <label>Tipo</label>
                   <select
-                    value={d.tipo}
-                    onChange={(X) =>
-                      u({
-                        ...d,
-                        tipo: X.target.value,
+                    value={form.tipo}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        tipo: evt.target.value,
                       })
                     }
                   >
@@ -449,30 +465,30 @@ export default function Trocas({ user }) {
                 >
                   <label>Produto a Ser Trocado/Devolvido *</label>
                   <ProdutoSearch
-                    produtos={J}
-                    value={d.produto_id}
-                    onChange={(X) =>
-                      u({
-                        ...d,
-                        produto_id: X,
+                    produtos={produtosDisponiveis}
+                    value={form.produto_id}
+                    onChange={(valor) =>
+                      setForm({
+                        ...form,
+                        produto_id: valor,
                       })
                     }
                     placeholder={
-                      d.venda_id ? 'Buscar entre os itens da venda...' : 'Buscar produto por nome...'
+                      form.venda_id ? 'Buscar entre os itens da venda...' : 'Buscar produto por nome...'
                     }
                   />
-                  {d.venda_id && (
+                  {form.venda_id && (
                     <span
                       style={{
                         fontSize: 11,
                         color: 'var(--text-secondary)',
                       }}
                     >
-                      Mostrando apenas produtos da venda #{d.venda_id}
+                      Mostrando apenas produtos da venda #{form.venda_id}
                     </span>
                   )}
                 </div>
-                {d.tipo === 'troca' && (
+                {form.tipo === 'troca' && (
                   <div
                     className="form-group"
                     style={{
@@ -481,13 +497,13 @@ export default function Trocas({ user }) {
                   >
                     <label>Novo Produto (para troca)</label>
                     <EstoqueSearch
-                      estoque={a}
-                      produtos={p}
-                      value={d.novo_estoque_id}
-                      onChange={(X) =>
-                        u({
-                          ...d,
-                          novo_estoque_id: X,
+                      estoque={estoque}
+                      produtos={produtos}
+                      value={form.novo_estoque_id}
+                      onChange={(valor) =>
+                        setForm({
+                          ...form,
+                          novo_estoque_id: valor,
                         })
                       }
                       placeholder="Buscar por nome, tamanho ou cor..."
@@ -498,11 +514,11 @@ export default function Trocas({ user }) {
               <div className="form-group">
                 <label>Motivo *</label>
                 <input
-                  value={d.motivo}
-                  onChange={(X) =>
-                    u({
-                      ...d,
-                      motivo: X.target.value,
+                  value={form.motivo}
+                  onChange={(evt) =>
+                    setForm({
+                      ...form,
+                      motivo: evt.target.value,
                     })
                   }
                   required
@@ -511,11 +527,11 @@ export default function Trocas({ user }) {
               <div className="form-group">
                 <label>Observação</label>
                 <textarea
-                  value={d.observacao}
-                  onChange={(X) =>
-                    u({
-                      ...d,
-                      observacao: X.target.value,
+                  value={form.observacao}
+                  onChange={(evt) =>
+                    setForm({
+                      ...form,
+                      observacao: evt.target.value,
                     })
                   }
                   rows={2}
@@ -529,7 +545,7 @@ export default function Trocas({ user }) {
                   marginTop: 8,
                 }}
               >
-                <button type="button" className="btn-secondary" onClick={q}>
+                <button type="button" className="btn-secondary" onClick={fecharModal}>
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
@@ -564,21 +580,21 @@ export default function Trocas({ user }) {
             key: 'recusada',
             label: 'Recusadas',
           },
-        ].map((X) => (
+        ].map((filtro) => (
           <button
-            key={X.key}
-            onClick={() => P(X.key)}
+            key={filtro.key}
+            onClick={() => setFilter(filtro.key)}
             style={{
               padding: '6px 16px',
               fontSize: 13,
-              background: _ === X.key ? 'var(--accent)' : 'var(--border)',
+              background: filter === filtro.key ? 'var(--accent)' : 'var(--border)',
               color: 'white',
               borderRadius: 4,
               cursor: 'pointer',
               border: 'none',
             }}
           >
-            {X.label}
+            {filtro.label}
           </button>
         ))}
       </div>
@@ -603,12 +619,12 @@ export default function Trocas({ user }) {
               </tr>
             </thead>
             <tbody>
-              {te.map((X) => (
-                <tr key={X.id}>
-                  <td>{X.id}</td>
-                  <td>{X.criado_em ? new Date(X.criado_em).toLocaleString('pt-BR') : '-'}</td>
+              {filtered.map((troca) => (
+                <tr key={troca.id}>
+                  <td>{troca.id}</td>
+                  <td>{troca.criado_em ? new Date(troca.criado_em).toLocaleString('pt-BR') : '-'}</td>
                   <td>
-                    {X.tipo === 'troca' ? (
+                    {troca.tipo === 'troca' ? (
                       <span
                         className="badge"
                         style={{
@@ -622,7 +638,7 @@ export default function Trocas({ user }) {
                       <span className="badge badge-danger">Devolução</span>
                     )}
                   </td>
-                  <td>{(p.find((fe) => fe.id === X.produto_id) || {}).nome || '-'}</td>
+                  <td>{(produtos.find((produto) => produto.id === troca.produto_id) || {}).nome || '-'}</td>
                   <td
                     style={{
                       maxWidth: 200,
@@ -631,12 +647,12 @@ export default function Trocas({ user }) {
                       whiteSpace: 'nowrap',
                     }}
                   >
-                    {X.motivo}
+                    {troca.motivo}
                   </td>
                   <td>
-                    {X.status === 'pendente' && <span className="badge badge-warning">Pendente</span>}
-                    {X.status === 'concluida' && <span className="badge badge-success">Concluída</span>}
-                    {X.status === 'recusada' && <span className="badge badge-danger">Recusada</span>}
+                    {troca.status === 'pendente' && <span className="badge badge-warning">Pendente</span>}
+                    {troca.status === 'concluida' && <span className="badge badge-success">Concluída</span>}
+                    {troca.status === 'recusada' && <span className="badge badge-danger">Recusada</span>}
                   </td>
                   <td
                     style={{
@@ -647,7 +663,7 @@ export default function Trocas({ user }) {
                       fontSize: 12,
                     }}
                   >
-                    {X.observacao || '-'}
+                    {troca.observacao || '-'}
                   </td>
                   <td
                     style={{
@@ -655,7 +671,7 @@ export default function Trocas({ user }) {
                       gap: 4,
                     }}
                   >
-                    {X.status === 'pendente' && (
+                    {troca.status === 'pendente' && (
                       <>
                         <button
                           className="btn-success"
@@ -663,7 +679,7 @@ export default function Trocas({ user }) {
                             padding: '4px 10px',
                             fontSize: 12,
                           }}
-                          onClick={() => E(X.id, 'concluida')}
+                          onClick={() => handleStatus(troca.id, 'concluida')}
                         >
                           Aprovar
                         </button>
@@ -673,7 +689,7 @@ export default function Trocas({ user }) {
                             padding: '4px 10px',
                             fontSize: 12,
                           }}
-                          onClick={() => E(X.id, 'recusada')}
+                          onClick={() => handleStatus(troca.id, 'recusada')}
                         >
                           Recusar
                         </button>
@@ -682,7 +698,7 @@ export default function Trocas({ user }) {
                   </td>
                 </tr>
               ))}
-              {te.length === 0 && (
+              {filtered.length === 0 && (
                 <tr>
                   <td
                     colSpan="8"

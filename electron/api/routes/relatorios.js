@@ -2,11 +2,32 @@ const express = require('express');
 const { localDateString, isToday, isThisWeek, isThisMonth, dateBetween } = require('../date-utils');
 const { validateQuery, DateRangeQuerySchema } = require('../validation');
 
+const { makeAuthMiddleware } = require('../auth-middleware');
+const { pagamentosDaVenda, indexarPagamentos } = require('../pagamentos-util');
+
 module.exports = (db) => {
   const router = express.Router();
+  // Relatórios gerenciais (menu Relatórios) = admin/gerente; fechamento de
+  // caixa também para o caixa. Dashboard e estoque-mínimo ficam abertos a
+  // todos os logados (tela inicial e badge do menu).
+  const { requireManager, requireOperador } = makeAuthMiddleware(db);
   const dateGuard = validateQuery(DateRangeQuerySchema);
 
+  // O dashboard devolve `aviso_backup` para admin/gerente quando o backup
+  // automático falhou ou está velho (main.js grava backup_ultimo_ok /
+  // backup_ultimo_erro a cada execução).
   router.get('/relatorios/dashboard', (req, res) => {
+    const avisoBackup = () => {
+      if (!req.user || !['admin', 'gerente'].includes(req.user.cargo)) return null;
+      const cfg = (chave) => (db.findOne('configuracoes', { chave }) || {}).valor || '';
+      const erro = cfg('backup_ultimo_erro');
+      const ultimo = cfg('backup_ultimo_ok');
+      if (erro) return erro;
+      if (ultimo && Date.now() - new Date(ultimo).getTime() > 48 * 60 * 60 * 1000) {
+        return `O último backup automático foi em ${new Date(ultimo).toLocaleDateString('pt-BR')}. Verifique se o sistema está fazendo backup.`;
+      }
+      return null;
+    };
     try {
     // Ignore cancelled/returned sales from dashboard figures — they aren't revenue.
     const vendasAll = db.select('vendas').filter(v => v && v.data && v.status !== 'cancelada' && v.status !== 'devolvida');
@@ -20,11 +41,15 @@ module.exports = (db) => {
     const vendasMes = vendas.filter(v => isThisMonth(v.data));
 
     // Por forma de pagamento (hoje)
+    // Venda com pagamento misto entra em cada forma com a sua parte.
     const porPag = {};
+    const pagPorVenda = indexarPagamentos(db);
     vendasHoje.forEach(v => {
-      if (!porPag[v.forma_pagamento]) porPag[v.forma_pagamento] = { forma_pagamento: v.forma_pagamento, qtd: 0, valor: 0 };
-      porPag[v.forma_pagamento].qtd++;
-      porPag[v.forma_pagamento].valor += v.total;
+      for (const p of pagamentosDaVenda(db, v, pagPorVenda)) {
+        if (!porPag[p.forma_pagamento]) porPag[p.forma_pagamento] = { forma_pagamento: p.forma_pagamento, qtd: 0, valor: 0 };
+        porPag[p.forma_pagamento].qtd++;
+        porPag[p.forma_pagamento].valor += p.valor;
+      }
     });
 
     // Top produtos (7 dias)
@@ -110,7 +135,8 @@ module.exports = (db) => {
       estoque_baixo: estoqueBaixo,
       ticket_medio: ticketMedio,
       grafico_7dias: grafico7dias,
-      aniversariantes_mes: aniversariantesMes
+      aniversariantes_mes: aniversariantesMes,
+      aviso_backup: avisoBackup()
     });
     } catch (err) {
       // Captura qualquer erro inesperado (dado corrompido, divisão por zero, etc.)
@@ -121,7 +147,7 @@ module.exports = (db) => {
     }
   });
 
-  router.get('/relatorios/vendas', dateGuard, (req, res) => {
+  router.get('/relatorios/vendas', requireManager, dateGuard, (req, res) => {
     const { inicio, fim, forma_pagamento, status } = req.query;
     let vendas = db.select('vendas');
     const clientes = db.select('clientes');
@@ -159,7 +185,7 @@ module.exports = (db) => {
     res.json({ vendas: result, resumo: { total_geral: totalGeral, qtd: result.length } });
   });
 
-  router.get('/relatorios/produtos', dateGuard, (req, res) => {
+  router.get('/relatorios/produtos', requireManager, dateGuard, (req, res) => {
     const { tipo, inicio, fim } = req.query;
     const produtos = db.select('produtos');
     const categorias = db.select('categorias');
@@ -223,7 +249,7 @@ module.exports = (db) => {
   });
 
   // Fechamento de Caixa
-  router.get('/relatorios/fechamento', dateGuard, (req, res) => {
+  router.get('/relatorios/fechamento', requireOperador, dateGuard, (req, res) => {
     const { data, data_inicio, data_fim } = req.query;
 
     let inicio, fim;
@@ -254,12 +280,22 @@ module.exports = (db) => {
     const usuarios = db.select('usuarios');
     const formasPagamento = db.select('formas_pagamento');
 
-    const porPagamento = formasPagamento.map(fp => {
-      const vendasFp = vendas.filter(v => v.forma_pagamento === fp.nome);
+    // Agrupa pelas formas cadastradas MAIS as que aparecem nas vendas do
+    // período — uma forma renomeada/excluída não pode sumir do detalhamento
+    // (a soma das formas tem de fechar com total_vendas).
+    // Pagamento misto entra em cada forma com a sua parte.
+    const pagPorVenda = indexarPagamentos(db);
+    const partesPeriodo = vendas.flatMap(v => pagamentosDaVenda(db, v, pagPorVenda));
+    const nomesFormas = [...new Set([
+      ...formasPagamento.map(fp => fp.nome),
+      ...partesPeriodo.map(p => p.forma_pagamento).filter(Boolean)
+    ])];
+    const porPagamento = nomesFormas.map(nome => {
+      const partes = partesPeriodo.filter(p => p.forma_pagamento === nome);
       return {
-        nome: fp.nome,
-        qtd: vendasFp.length,
-        total: vendasFp.reduce((s, v) => s + Number(v.total), 0)
+        nome,
+        qtd: partes.length,
+        total: partes.reduce((s, p) => s + Number(p.valor), 0)
       };
     });
 
@@ -316,7 +352,7 @@ module.exports = (db) => {
   });
 
   // Relatório de comissões por vendedor
-  router.get('/relatorios/comissoes', dateGuard, (req, res) => {
+  router.get('/relatorios/comissoes', requireManager, dateGuard, (req, res) => {
     const { data_inicio, data_fim } = req.query;
     const inRange = (dateStr) => {
       if (!dateStr) return false;
@@ -354,7 +390,7 @@ module.exports = (db) => {
   });
 
   // Margem de lucro por produto (período)
-  router.get('/relatorios/margem-lucro', dateGuard, (req, res) => {
+  router.get('/relatorios/margem-lucro', requireManager, dateGuard, (req, res) => {
     const { data_inicio, data_fim } = req.query;
     const inRange = (iso) => {
       if (!iso) return false;
@@ -365,6 +401,10 @@ module.exports = (db) => {
     const vendas = db.select('vendas').filter(v => v.status !== 'cancelada' && inRange(v.data));
     const vendaIds = new Set(vendas.map(v => v.id));
     const itens = db.select('venda_itens').filter(i => vendaIds.has(i.venda_id));
+    const fatorDesconto = new Map(vendas.map(v => {
+      const sub = Number(v.subtotal) || 0;
+      return [v.id, sub > 0 ? Math.max(0, 1 - (Number(v.desconto) || 0) / sub) : 1];
+    }));
 
     const porProduto = {};
     itens.forEach(i => {
@@ -379,7 +419,9 @@ module.exports = (db) => {
       }
       const row = porProduto[i.produto_id];
       row.qtd += Number(i.quantidade) || 0;
-      row.receita += (Number(i.preco_unitario) || 0) * (Number(i.quantidade) || 0);
+      // Receita líquida do desconto da venda (à vista, interna, global ficam
+      // em vendas.desconto, não no preço da linha): rateio proporcional.
+      row.receita += (Number(i.preco_unitario) || 0) * (Number(i.quantidade) || 0) * (fatorDesconto.get(i.venda_id) ?? 1);
       row.custo += (Number(p.preco_custo) || 0) * (Number(i.quantidade) || 0);
     });
     const result = Object.values(porProduto).map(r => {
@@ -391,7 +433,7 @@ module.exports = (db) => {
   });
 
   // Ranking de clientes por valor comprado
-  router.get('/relatorios/ranking-clientes', dateGuard, (req, res) => {
+  router.get('/relatorios/ranking-clientes', requireManager, dateGuard, (req, res) => {
     const { data_inicio, data_fim } = req.query;
     const inRange = (iso) => {
       if (!iso) return false;
@@ -426,7 +468,7 @@ module.exports = (db) => {
   });
 
   // Giro de estoque (vendas vs estoque atual)
-  router.get('/relatorios/giro-estoque', (req, res) => {
+  router.get('/relatorios/giro-estoque', requireManager, (req, res) => {
     const dias = Math.max(1, Number(req.query.dias) || 30);
     const limite = new Date(Date.now() - dias * 24 * 60 * 60 * 1000).toISOString();
     const produtos = db.select('produtos').filter(p => p.ativo);
@@ -459,7 +501,7 @@ module.exports = (db) => {
   });
 
   // Comparativo mês atual vs mês anterior
-  router.get('/relatorios/comparativo-mensal', (req, res) => {
+  router.get('/relatorios/comparativo-mensal', requireManager, (req, res) => {
     const hoje = new Date();
     const anoAtual = hoje.getFullYear();
     const mesAtual = hoje.getMonth();
@@ -483,7 +525,7 @@ module.exports = (db) => {
   // Data-base é a competência fiscal: quando a nota saiu (autorização), caindo
   // para emissão/criação se não houver. Só notas 'autorizada' (as que
   // efetivamente saíram); rejeitada/erro/cancelada ficam de fora.
-  router.get('/relatorios/notas-fiscais', dateGuard, (req, res) => {
+  router.get('/relatorios/notas-fiscais', requireManager, dateGuard, (req, res) => {
     const { inicio, fim } = req.query;
     const vendas = db.select('vendas');
     const clientes = db.select('clientes');

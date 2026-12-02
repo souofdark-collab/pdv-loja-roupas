@@ -140,8 +140,12 @@ function materializarRecorrentes(db) {
   return apply();
 }
 
+const { makeAuthMiddleware } = require('../auth-middleware');
+
 module.exports = (db) => {
   const router = express.Router();
+  // Mesmos cargos que enxergam o menu Financeiro › Despesas.
+  const { requireOperador } = makeAuthMiddleware(db);
 
   // ===== CATEGORIAS =====
 
@@ -149,13 +153,13 @@ module.exports = (db) => {
     res.json(db.select('despesas_categorias').sort((a, b) => a.nome.localeCompare(b.nome)));
   });
 
-  router.post('/despesas-categorias', validate(DespesaCategoriaCreateSchema), (req, res) => {
+  router.post('/despesas-categorias', requireOperador, validate(DespesaCategoriaCreateSchema), (req, res) => {
     const { nome, descricao } = req.body;
     const result = db.insert('despesas_categorias', { nome, descricao: descricao || '' });
     res.json({ id: result.lastInsertRowid, ...req.body });
   });
 
-  router.put('/despesas-categorias/:id', validate(DespesaCategoriaUpdateSchema), (req, res) => {
+  router.put('/despesas-categorias/:id', requireOperador, validate(DespesaCategoriaUpdateSchema), (req, res) => {
     const updates = {};
     if (req.body.nome !== undefined) updates.nome = req.body.nome;
     if (req.body.descricao !== undefined) updates.descricao = req.body.descricao || '';
@@ -163,7 +167,7 @@ module.exports = (db) => {
     res.json({ id: Number(req.params.id), ...updates });
   });
 
-  router.delete('/despesas-categorias/:id', (req, res) => {
+  router.delete('/despesas-categorias/:id', requireOperador, (req, res) => {
     db.delete('despesas_categorias', req.params.id);
     res.json({ success: true });
   });
@@ -184,7 +188,7 @@ module.exports = (db) => {
     res.json(result.sort((a, b) => (b.data || '').localeCompare(a.data || '')));
   });
 
-  router.post('/despesas', validate(DespesaCreateSchema), (req, res) => {
+  router.post('/despesas', requireOperador, validate(DespesaCreateSchema), (req, res) => {
     const { descricao, valor, categoria_id, recorrencia, vencimento, origem_id } = req.body;
     // `data` representa o mês de competência. Quando há vencimento, a despesa
     // pertence ao mês do vencimento (ex: "aluguel vencimento 05/04" entra em
@@ -203,7 +207,7 @@ module.exports = (db) => {
     res.json({ id: result.lastInsertRowid, ...req.body, data });
   });
 
-  router.put('/despesas/:id', validate(DespesaUpdateSchema), (req, res) => {
+  router.put('/despesas/:id', requireOperador, validate(DespesaUpdateSchema), (req, res) => {
     const updates = {};
     for (const k of ['descricao', 'valor', 'recorrencia', 'vencimento']) {
       if (req.body[k] !== undefined) updates[k] = req.body[k];
@@ -222,7 +226,7 @@ module.exports = (db) => {
     res.json({ id: Number(req.params.id), ...updates });
   });
 
-  router.delete('/despesas/:id', (req, res) => {
+  router.delete('/despesas/:id', requireOperador, (req, res) => {
     db.delete('despesas', req.params.id);
     res.json({ success: true });
   });

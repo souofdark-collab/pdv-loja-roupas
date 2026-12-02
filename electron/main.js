@@ -11,6 +11,32 @@ let mainWindow;
 let apiServer;
 const API_PORT = 3001;
 
+// Log de erros em arquivo: no app instalado ninguém vê o console.
+const LOG_FILE = path.join(process.env.APPDATA || process.env.HOME || '.', 'pdv-loja-roupas', 'pdv-erros.log');
+function logErro(contexto, err) {
+  const msg = `[${new Date().toISOString()}] ${contexto}: ${(err && (err.stack || err.message)) || err}\n`;
+  console.error(msg.trim());
+  try {
+    fs.mkdirSync(path.dirname(LOG_FILE), { recursive: true });
+    // Não deixa o arquivo crescer para sempre.
+    if (fs.existsSync(LOG_FILE) && fs.statSync(LOG_FILE).size > 2 * 1024 * 1024) fs.renameSync(LOG_FILE, LOG_FILE + '.antigo');
+    fs.appendFileSync(LOG_FILE, msg);
+  } catch {}
+}
+process.on('uncaughtException', (err) => logErro('uncaughtException', err));
+process.on('unhandledRejection', (err) => logErro('unhandledRejection', err));
+
+// Erro que impede o sistema de funcionar: mostra na tela em vez de abrir uma
+// janela em branco, e encerra.
+function erroFatal(titulo, err) {
+  logErro(titulo, err);
+  try {
+    dialog.showErrorBox('TS Concept PDV — ' + titulo,
+      `${(err && err.message) || err}\n\nDetalhes gravados em:\n${LOG_FILE}`);
+  } catch {}
+  app.quit();
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -97,14 +123,18 @@ function startApiServer() {
   const routesDir = path.join(__dirname, 'api', 'routes');
   const routeFiles = fs.readdirSync(routesDir).filter(f => f.endsWith('.js'));
   for (const file of routeFiles) {
-    try {
-      const route = require(path.join(routesDir, file));
-      apiApp.use('/api', route(db));
-      console.log('[route] OK:', file);
-    } catch (e) {
-      console.error('[route] ERRO ao carregar', file, ':', e.message);
-    }
+    // Sem try/catch: um arquivo de rota quebrado deixaria telas vazias sem
+    // explicação. Melhor falhar na inicialização com mensagem clara.
+    const route = require(path.join(routesDir, file));
+    apiApp.use('/api', route(db));
+    console.log('[route] OK:', file);
   }
+
+  // Rota de API inexistente responde 404 em JSON — sem isto cairia no fallback
+  // da SPA (HTML 200) e a tela receberia "sucesso" vazio.
+  apiApp.use('/api', (req, res) => {
+    res.status(404).json({ error: `Rota não encontrada: ${req.method} /api${req.path}` });
+  });
 
   // Error middleware — normaliza exceções de route handlers em JSON consistente.
   // Só aplica a /api/* (SPA fallback abaixo ignora esse path).
@@ -133,7 +163,7 @@ function startApiServer() {
       });
     }
     // Fallback: 500 com mensagem do erro
-    console.error('[api] Unhandled error:', err);
+    if (!Number.isInteger(err?.status) || err.status >= 500) logErro(`API ${req.method} ${req.path}`, err);
     const status = Number.isInteger(err?.status) ? err.status : 500;
     const isDev = process.env.NODE_ENV === 'development';
     res.status(status).json({
@@ -161,7 +191,10 @@ function startApiServer() {
   });
 
   apiServer.on('error', (err) => {
-    console.error('Erro no servidor API:', err.code, err.message);
+    erroFatal('Não foi possível iniciar o servidor interno',
+      err.code === 'EADDRINUSE'
+        ? new Error(`A porta ${API_PORT} já está em uso. Feche outra cópia do sistema que esteja aberta e tente de novo.`)
+        : err);
   });
 }
 
@@ -172,7 +205,27 @@ function scheduleAutoBackup() {
   if (!fs.existsSync(BACKUP_DIR)) fs.mkdirSync(BACKUP_DIR, { recursive: true });
   const db = require('./api/db');
 
+  const setConfig = (chave, valor) => {
+    const atual = db.findOne('configuracoes', { chave });
+    if (atual) db.update('configuracoes', atual.id, { valor: String(valor) });
+    else db.insert('configuracoes', { chave, valor: String(valor) });
+  };
+
+  // Retenção: o backup mais recente de cada um dos últimos 14 dias com backup,
+  // mais os 3 últimos. Antes eram "os últimos 7" — abrir o sistema 7 vezes no
+  // mesmo dia apagava todos os dias anteriores. `nomes` têm a data logo após
+  // o prefixo (…-AAAA-MM-DDTHH-MM-SS).
+  const escolherParaApagar = (nomes, prefixo) => {
+    const ordenados = [...nomes].sort();
+    const manter = new Set(ordenados.slice(-3));
+    const ultimoDoDia = new Map();
+    for (const n of ordenados) ultimoDoDia.set(n.slice(prefixo.length, prefixo.length + 10), n);
+    [...ultimoDoDia.values()].slice(-14).forEach(n => manter.add(n));
+    return ordenados.filter(n => !manter.has(n));
+  };
+
   const doBackup = async () => {
+    const avisos = [];
     try {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
       const dest = path.join(BACKUP_DIR, `backup-auto-${stamp}`);
@@ -182,43 +235,53 @@ function scheduleAutoBackup() {
       await db.backupTo(path.join(dest, 'pdv.sqlite'));
 
       // Secondary: JSON snapshot of every table, for debug and manual inspection.
+      // Sem `sessoes` (tokens de login não têm por que ir para o backup).
       const snapshot = {};
       for (const table of Object.keys(db._data)) {
+        if (table === 'sessoes') continue;
         snapshot[table] = db._data[table];
       }
       fs.writeFileSync(path.join(dest, 'snapshot.json'), JSON.stringify(snapshot, null, 2));
 
-      // Keep only last 7 auto backups
-      const existing = fs.readdirSync(BACKUP_DIR).sort();
-      if (existing.length > 7) {
-        existing.slice(0, existing.length - 7).forEach(d => {
-          fs.rmSync(path.join(BACKUP_DIR, d), { recursive: true, force: true });
-        });
-      }
+      // Só mexe nas pastas backup-auto-* (a pasta também guarda cópias
+      // pre-migration e antes-de-restaurar, que têm retenção própria).
+      const existing = fs.readdirSync(BACKUP_DIR).filter(d => d.startsWith('backup-auto-'));
+      escolherParaApagar(existing, 'backup-auto-').forEach(d => {
+        try { fs.rmSync(path.join(BACKUP_DIR, d), { recursive: true, force: true }); } catch {}
+      });
 
       // Cópia automática pra pasta do Google Drive, se configurada na tela de
       // Backup (chave backup_pasta_drive). Grava o mesmo JSON com integrity do
       // export manual — restaurável pela UI. O Google Drive Desktop sincroniza
-      // o arquivo pra nuvem sozinho. Falha aqui não afeta o backup local.
-      try {
-        const cfg = db.findOne('configuracoes', { chave: 'backup_pasta_drive' });
-        const driveDir = cfg && cfg.valor;
-        if (driveDir && fs.existsSync(driveDir) && fs.statSync(driveDir).isDirectory()) {
+      // o arquivo pra nuvem sozinho. Falha aqui não afeta o backup local, mas
+      // vira aviso no Dashboard: sem ela não existe cópia fora deste computador.
+      const cfg = db.findOne('configuracoes', { chave: 'backup_pasta_drive' });
+      const driveDir = cfg && cfg.valor;
+      if (driveDir) {
+        try {
+          if (!fs.existsSync(driveDir) || !fs.statSync(driveDir).isDirectory()) {
+            throw new Error(`pasta não encontrada: ${driveDir}`);
+          }
           const payload = buildBackupPayload(db);
           fs.writeFileSync(path.join(driveDir, `pdv-backup-auto-${stamp}.json`), JSON.stringify(payload, null, 2), 'utf8');
-          // Mantém os últimos 7 automáticos (prefixo próprio — não toca nos
-          // backups manuais "pdv-backup-AAAA-MM-DD_HH-MM.json").
-          const autos = fs.readdirSync(driveDir)
-            .filter(f => f.startsWith('pdv-backup-auto-') && f.endsWith('.json'))
-            .sort();
-          if (autos.length > 7) {
-            autos.slice(0, autos.length - 7).forEach(f => {
-              try { fs.rmSync(path.join(driveDir, f), { force: true }); } catch {}
-            });
-          }
+          // Prefixo próprio — não toca nos backups manuais
+          // "pdv-backup-AAAA-MM-DD_HH-MM.json".
+          const autos = fs.readdirSync(driveDir).filter(f => f.startsWith('pdv-backup-auto-') && f.endsWith('.json'));
+          escolherParaApagar(autos, 'pdv-backup-auto-').forEach(f => {
+            try { fs.rmSync(path.join(driveDir, f), { force: true }); } catch {}
+          });
+          setConfig('backup_drive_ultimo_ok', new Date().toISOString());
+        } catch (e) {
+          logErro('Backup automático no Drive', e);
+          avisos.push(`Cópia para a pasta do Drive falhou (${e.message})`);
         }
-      } catch (e) { console.error('Backup automático no Drive falhou:', e); }
-    } catch (e) { console.error('Backup automático falhou:', e); }
+      }
+      setConfig('backup_ultimo_ok', new Date().toISOString());
+      setConfig('backup_ultimo_erro', avisos.join(' | '));
+    } catch (e) {
+      logErro('Backup automático', e);
+      try { setConfig('backup_ultimo_erro', `Backup automático falhou: ${e.message}`); } catch {}
+    }
   };
 
   doBackup(); // backup ao iniciar
@@ -249,12 +312,14 @@ app.whenReady().then(() => {
   try {
     startApiServer();
   } catch (e) {
-    console.error('[FATAL] startApiServer falhou:', e.message, e.stack);
+    // Banco corrompido, migration com erro, módulo nativo incompatível...
+    erroFatal('Falha ao iniciar o sistema', e);
+    return;
   }
   try {
     scheduleAutoBackup();
   } catch (e) {
-    console.error('[FATAL] scheduleAutoBackup falhou:', e.message);
+    logErro('scheduleAutoBackup', e);
   }
   createWindow();
 
@@ -311,6 +376,10 @@ ipcMain.handle('backup:save-to-folder', async (event, folderPath, filename, cont
     const safeName = String(filename || '').trim();
     if (!safeName || safeName !== path.basename(safeName) || safeName.includes('..')) {
       return { success: false, error: 'Nome de arquivo inválido.' };
+    }
+    // Este canal só existe para salvar backups: nada de .bat/.exe em pasta arbitrária.
+    if (!/\.json$/i.test(safeName)) {
+      return { success: false, error: 'O backup deve ser um arquivo .json.' };
     }
     if (typeof content !== 'string') {
       return { success: false, error: 'Conteúdo do backup inválido.' };

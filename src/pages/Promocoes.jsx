@@ -2,14 +2,13 @@ import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
 import { getErrorMessage } from '../utils/errors';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 export default function Promocoes() {
-  const [i, l] = useState([]);
-  const [f, h] = useState([]);
-  const [y, p] = useState([]);
-  const [j, g] = useState(false);
-  const [m, a] = useState(null);
-  const [s, d] = useState({
+  const [promocoes, setPromocoes] = useState([]);
+  const [categorias, setCategorias] = useState([]);
+  const [produtos, setProdutos] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
     nome: '',
     tipo: 'percentual',
     valor: '',
@@ -18,10 +17,10 @@ export default function Promocoes() {
     aplicavel_a: 'tudo',
     ativa: 1,
   });
-  const [u, v] = useState([]);
+  const [regras, setRegras] = useState([]);
   const { askConfirm, showAlert, withLoading, modalEl } = useModal();
-  useEscapeKey(j, () => {
-    d({
+  useEscapeKey(showForm, () => {
+    setForm({
       nome: '',
       tipo: 'percentual',
       valor: '',
@@ -30,44 +29,44 @@ export default function Promocoes() {
       aplicavel_a: 'tudo',
       ativa: 1,
     });
-    v([]);
-    g(false);
-    a(null);
+    setRegras([]);
+    setShowForm(false);
+    setEditingId(null);
   });
   useEffect(() => {
-    A();
+    loadData();
   }, []);
-  const A = () => {
-    window.api.get('/api/promocoes').then(l);
-    window.api.get('/api/categorias').then(h);
-    window.api.get('/api/produtos').then(p);
+  const loadData = () => {
+    window.api.get('/api/promocoes').then(setPromocoes);
+    window.api.get('/api/categorias').then(setCategorias);
+    window.api.get('/api/produtos').then(setProdutos);
   };
-  const $ = (S = null) => {
-    if (S) {
-      a(S.id);
-      d({
-        nome: S.nome,
-        tipo: S.tipo,
-        valor: S.valor,
-        inicio: S.inicio || '',
-        fim: S.fim || '',
-        aplicavel_a: S.aplicavel_a,
-        ativa: S.ativa,
+  const handleOpenForm = (promocao = null) => {
+    if (promocao) {
+      setEditingId(promocao.id);
+      setForm({
+        nome: promocao.nome,
+        tipo: promocao.tipo,
+        valor: promocao.valor,
+        inicio: promocao.inicio || '',
+        fim: promocao.fim || '',
+        aplicavel_a: promocao.aplicavel_a,
+        ativa: promocao.ativa,
       });
       window.api
-        .get(`/api/promocoes/${S.id}/regras`)
-        .then((E) => {
-          v(E || []);
-          g(true);
+        .get(`/api/promocoes/${promocao.id}/regras`)
+        .then((regrasPromocao) => {
+          setRegras(regrasPromocao || []);
+          setShowForm(true);
         })
         .catch(() => {
-          v([]);
-          g(true);
+          setRegras([]);
+          setShowForm(true);
         });
       return;
     } else {
-      a(null);
-      d({
+      setEditingId(null);
+      setForm({
         nome: '',
         tipo: 'percentual',
         valor: '',
@@ -76,23 +75,25 @@ export default function Promocoes() {
         aplicavel_a: 'tudo',
         ativa: 1,
       });
-      v([]);
+      setRegras([]);
     }
-    g(true);
+    setShowForm(true);
   };
-  const ee = async (S) => {
-    S.preventDefault();
-    const E = {
-      ...s,
-      valor: Number(s.valor),
-      ativa: Number(s.ativa),
-      regras: u,
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
+    const payload = {
+      ...form,
+      valor: Number(form.valor),
+      ativa: Number(form.ativa),
+      regras,
     };
     try {
       await withLoading('Salvando promoção...', () =>
-        m ? window.api.put(`/api/promocoes/${m}`, E) : window.api.post('/api/promocoes', E),
+        editingId
+          ? window.api.put(`/api/promocoes/${editingId}`, payload)
+          : window.api.post('/api/promocoes', payload),
       );
-      d({
+      setForm({
         nome: '',
         tipo: 'percentual',
         valor: '',
@@ -101,31 +102,31 @@ export default function Promocoes() {
         aplicavel_a: 'tudo',
         ativa: 1,
       });
-      v([]);
-      g(false);
-      a(null);
-      A();
-    } catch (I) {
-      const G = getErrorMessage(I);
-      showAlert(G, {
+      setRegras([]);
+      setShowForm(false);
+      setEditingId(null);
+      loadData();
+    } catch (err) {
+      const mensagem = getErrorMessage(err);
+      showAlert(mensagem, {
         title: 'Erro ao salvar',
         danger: true,
       });
     }
   };
-  const J = () => {
-    if (s.aplicavel_a === 'categoria') {
-      v([
-        ...u,
+  const addRegra = () => {
+    if (form.aplicavel_a === 'categoria') {
+      setRegras([
+        ...regras,
         {
           categoria_id: '',
           produto_id: null,
         },
       ]);
     } else {
-      if (s.aplicavel_a === 'produto') {
-        v([
-          ...u,
+      if (form.aplicavel_a === 'produto') {
+        setRegras([
+          ...regras,
           {
             categoria_id: null,
             produto_id: '',
@@ -134,33 +135,33 @@ export default function Promocoes() {
       }
     }
   };
-  const z = (S, E, I) => {
-    v(
-      u.map((G, te) =>
-        te === S
+  const updateRegra = (indice, campo, valor) => {
+    setRegras(
+      regras.map((regra, idx) =>
+        idx === indice
           ? {
-              ...G,
-              [E]: I,
+              ...regra,
+              [campo]: valor,
             }
-          : G,
+          : regra,
       ),
     );
   };
-  const T = async (S) => {
+  const handleDelete = async (id) => {
     askConfirm('Excluir esta promoção?', async () => {
       try {
-        await window.api.delete(`/api/promocoes/${S}`);
-        A();
-      } catch (E) {
-        const I = getErrorMessage(E);
-        showAlert(I, {
+        await window.api.delete(`/api/promocoes/${id}`);
+        loadData();
+      } catch (err) {
+        const mensagem = getErrorMessage(err);
+        showAlert(mensagem, {
           title: 'Erro ao excluir',
           danger: true,
         });
       }
     });
   };
-  const q = (S) => `R$ ${Number(S).toFixed(2)}`;
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
   return (
     <div>
       <div
@@ -172,15 +173,15 @@ export default function Promocoes() {
         }}
       >
         <h1>Promoções</h1>
-        <button className="btn-primary" onClick={() => $()}>
+        <button className="btn-primary" onClick={() => handleOpenForm()}>
           + Nova Promoção
         </button>
       </div>
-      {j && (
+      {showForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(S) => S.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 820,
               width: '92vw',
@@ -193,9 +194,9 @@ export default function Promocoes() {
                 marginBottom: 16,
               }}
             >
-              {m ? 'Editar Promoção' : 'Nova Promoção'}
+              {editingId ? 'Editar Promoção' : 'Nova Promoção'}
             </h3>
-            <form onSubmit={ee}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
                 <div
                   className="form-group"
@@ -207,11 +208,11 @@ export default function Promocoes() {
                   <input
                     type="text"
                     autoComplete="off"
-                    value={s.nome}
-                    onChange={(S) =>
-                      d({
-                        ...s,
-                        nome: S.target.value,
+                    value={form.nome}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        nome: evt.target.value,
                       })
                     }
                     required
@@ -221,11 +222,11 @@ export default function Promocoes() {
                 <div className="form-group">
                   <label>Tipo *</label>
                   <select
-                    value={s.tipo}
-                    onChange={(S) =>
-                      d({
-                        ...s,
-                        tipo: S.target.value,
+                    value={form.tipo}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        tipo: evt.target.value,
                       })
                     }
                   >
@@ -238,11 +239,11 @@ export default function Promocoes() {
                   <input
                     type="number"
                     step="0.01"
-                    value={s.valor}
-                    onChange={(S) =>
-                      d({
-                        ...s,
-                        valor: S.target.value,
+                    value={form.valor}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        valor: evt.target.value,
                       })
                     }
                     required
@@ -254,11 +255,11 @@ export default function Promocoes() {
                   <label>Início</label>
                   <input
                     type="date"
-                    value={s.inicio}
-                    onChange={(S) =>
-                      d({
-                        ...s,
-                        inicio: S.target.value,
+                    value={form.inicio}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        inicio: evt.target.value,
                       })
                     }
                   />
@@ -267,11 +268,11 @@ export default function Promocoes() {
                   <label>Fim</label>
                   <input
                     type="date"
-                    value={s.fim}
-                    onChange={(S) =>
-                      d({
-                        ...s,
-                        fim: S.target.value,
+                    value={form.fim}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        fim: evt.target.value,
                       })
                     }
                   />
@@ -279,11 +280,11 @@ export default function Promocoes() {
                 <div className="form-group">
                   <label>Aplicável a</label>
                   <select
-                    value={s.aplicavel_a}
-                    onChange={(S) =>
-                      d({
-                        ...s,
-                        aplicavel_a: S.target.value,
+                    value={form.aplicavel_a}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        aplicavel_a: evt.target.value,
                         regras: [],
                       })
                     }
@@ -294,34 +295,40 @@ export default function Promocoes() {
                   </select>
                 </div>
               </div>
-              {s.aplicavel_a !== 'tudo' && (
+              {form.aplicavel_a !== 'tudo' && (
                 <div className="form-group">
                   <label>Regras</label>
-                  {u.map((S, E) => (
+                  {regras.map((regra, idx) => (
                     <div
-                      key={E}
+                      key={idx}
                       style={{
                         display: 'flex',
                         gap: 8,
                         marginBottom: 8,
                       }}
                     >
-                      {s.aplicavel_a === 'categoria' && (
-                        <select value={S.categoria_id} onChange={(I) => z(E, 'categoria_id', I.target.value)}>
+                      {form.aplicavel_a === 'categoria' && (
+                        <select
+                          value={regra.categoria_id}
+                          onChange={(evt) => updateRegra(idx, 'categoria_id', evt.target.value)}
+                        >
                           <option value="">Selecione categoria...</option>
-                          {f.map((I) => (
-                            <option key={I.id} value={I.id}>
-                              {I.nome}
+                          {categorias.map((categoria) => (
+                            <option key={categoria.id} value={categoria.id}>
+                              {categoria.nome}
                             </option>
                           ))}
                         </select>
                       )}
-                      {s.aplicavel_a === 'produto' && (
-                        <select value={S.produto_id} onChange={(I) => z(E, 'produto_id', I.target.value)}>
+                      {form.aplicavel_a === 'produto' && (
+                        <select
+                          value={regra.produto_id}
+                          onChange={(evt) => updateRegra(idx, 'produto_id', evt.target.value)}
+                        >
                           <option value="">Selecione produto...</option>
-                          {y.map((I) => (
-                            <option key={I.id} value={I.id}>
-                              {I.nome}
+                          {produtos.map((produto) => (
+                            <option key={produto.id} value={produto.id}>
+                              {produto.nome}
                             </option>
                           ))}
                         </select>
@@ -331,7 +338,7 @@ export default function Promocoes() {
                   <button
                     type="button"
                     className="btn-secondary"
-                    onClick={J}
+                    onClick={addRegra}
                     style={{
                       marginTop: 8,
                     }}
@@ -343,11 +350,11 @@ export default function Promocoes() {
               <div className="form-group">
                 <label>Status</label>
                 <select
-                  value={s.ativa}
-                  onChange={(S) =>
-                    d({
-                      ...s,
-                      ativa: Number(S.target.value),
+                  value={form.ativa}
+                  onChange={(evt) =>
+                    setForm({
+                      ...form,
+                      ativa: Number(evt.target.value),
                     })
                   }
                 >
@@ -367,14 +374,14 @@ export default function Promocoes() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    g(false);
-                    a(null);
+                    setShowForm(false);
+                    setEditingId(null);
                   }}
                 >
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
-                  {m ? 'Atualizar Promoção' : 'Salvar Promoção'}
+                  {editingId ? 'Atualizar Promoção' : 'Salvar Promoção'}
                 </button>
               </div>
             </form>
@@ -402,16 +409,18 @@ export default function Promocoes() {
               </tr>
             </thead>
             <tbody>
-              {i.map((S) => (
-                <tr key={S.id}>
-                  <td>{S.nome}</td>
-                  <td>{S.tipo === 'percentual' ? '%' : 'R$'}</td>
-                  <td>{S.tipo === 'percentual' ? `${S.valor}%` : q(S.valor)}</td>
-                  <td>{S.inicio ? new Date(S.inicio).toLocaleDateString('pt-BR') : '-'}</td>
-                  <td>{S.fim ? new Date(S.fim).toLocaleDateString('pt-BR') : '-'}</td>
-                  <td>{S.aplicavel_a}</td>
+              {promocoes.map((promocao) => (
+                <tr key={promocao.id}>
+                  <td>{promocao.nome}</td>
+                  <td>{promocao.tipo === 'percentual' ? '%' : 'R$'}</td>
                   <td>
-                    {S.ativa ? (
+                    {promocao.tipo === 'percentual' ? `${promocao.valor}%` : formatCurrency(promocao.valor)}
+                  </td>
+                  <td>{promocao.inicio ? new Date(promocao.inicio).toLocaleDateString('pt-BR') : '-'}</td>
+                  <td>{promocao.fim ? new Date(promocao.fim).toLocaleDateString('pt-BR') : '-'}</td>
+                  <td>{promocao.aplicavel_a}</td>
+                  <td>
+                    {promocao.ativa ? (
                       <span className="badge badge-success">Ativa</span>
                     ) : (
                       <span className="badge badge-danger">Inativa</span>
@@ -429,7 +438,7 @@ export default function Promocoes() {
                         padding: '4px 10px',
                         fontSize: 12,
                       }}
-                      onClick={() => $(S)}
+                      onClick={() => handleOpenForm(promocao)}
                     >
                       Editar
                     </button>
@@ -439,7 +448,7 @@ export default function Promocoes() {
                         padding: '4px 10px',
                         fontSize: 12,
                       }}
-                      onClick={() => T(S.id)}
+                      onClick={() => handleDelete(promocao.id)}
                     >
                       Excluir
                     </button>
@@ -448,7 +457,7 @@ export default function Promocoes() {
               ))}
             </tbody>
           </table>
-          {i.length === 0 && (
+          {promocoes.length === 0 && (
             <p
               style={{
                 textAlign: 'center',

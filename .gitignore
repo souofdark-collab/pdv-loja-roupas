@@ -4,3 +4,10 @@ dist-electron/
 release/
 *.log
 .env
+
+# Cópia do app instalado (usada só para comparação)
+TS Concept PDV/
+TS Concept PDV.zip
+
+# Backups do banco (dados reais de clientes, senhas e tokens fiscais)
+pdv-backup-*.json

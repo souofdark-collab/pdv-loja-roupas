@@ -4,17 +4,39 @@ Guia completo para o Claude Code trabalhar neste repositório. Leia inteiro ante
 
 ---
 
-## ⚠️ Estado do código-fonte (versão 1.7.0, reconstruída em 02/12/2026)
+## ⚠️ Estado do código-fonte (versão 1.8.0, reconstruída em 02/12/2026)
 
-Os fontes originais da 1.7.0 foram perdidos. O repositório foi atualizado a partir do app instalado:
+Os fontes originais da 1.7.0 e da 1.8.0 foram perdidos. O repositório foi atualizado a partir do app instalado:
 
 - **`electron/`** — cópia fiel do código da instalação (vinha legível dentro do `app.asar`).
-- **`src/`** (páginas, componentes, utils, `App.jsx`, `main.jsx`, `index.css`) — **reconstruído a partir do bundle minificado**. O build gerado bate com o bundle original bloco a bloco, então o comportamento é o da 1.7.0, mas:
-  - variáveis locais e estados ficaram com nomes minificados (`const [l, f] = useState('')`); nomes de componentes, props, imports e funções de nível superior foram restaurados;
-  - comentários e código morto (não usado no bundle) não existem mais;
-  - ao mexer em um trecho, renomeie as variáveis dele para nomes legíveis.
+- **`src/`** (páginas, componentes, utils, `App.jsx`, `main.jsx`, `index.css`) — **reconstruído a partir do bundle minificado**. O build gerado bate com o bundle original bloco a bloco, então o comportamento é o da 1.8.0, mas:
+  - nomes de componentes, props, imports e funções de nível superior foram restaurados; estados, refs e handlers que já existiam na versão de abril/2026 voltaram a ter o **nome original** (`cart`, `showCheckout`, `addToCart`, `loadData`…); o que é novo da 1.7.0 e as variáveis internas das funções foram **nomeados por leitura do código**, em português (não são os originais) — se algum nome não condizer com o uso, corrija;
+  - comentários e código morto (não usado no bundle) não existem mais.
 - **`src/api/*.ts` e `shared/types.ts`** — são da versão antiga (abril/2026), exceto `src/api/nfce.ts`. Só o `emitirNfce` é usado pelas páginas; os demais tipos podem estar defasados em relação às migrations 003–015.
 - As seções abaixo deste guia foram escritas antes da 1.7.0 e podem não cobrir autenticação por token, NFC-e e demais novidades — confira o código em caso de dúvida.
+
+---
+
+## Regras garantidas no servidor (auditoria de 02/12/2026)
+
+Antes só a tela validava; agora o backend recusa. Testes em `tests/regras.test.js`.
+
+- **Desconto:** `POST /vendas` arredonda tudo para centavos, recusa desconto maior que o subtotal e aplica o limite `desconto_max_sem_senha`. Acima do limite, vendedor/caixa precisa mandar `admin_credentials` (resposta 403 com `code: 'DESCONTO_REQUER_AUTORIZACAO'`). Promoções vigentes e a diferença para `preco_av` não contam para o limite; preço de linha abaixo da tabela conta. A conta de promoção fica em `electron/api/promocoes-util.js` e é replicada em `PDV.jsx` — mude nos dois.
+- **Venda cancelada é definitiva** (`PUT /vendas/:id` recusa qualquer alteração). Trocar forma de pagamento exige gerente/admin e recalcula taxa, líquido e fiado.
+- **NFC-e:** cancelar venda com nota autorizada cancela a nota na SEFAZ (`nfce/service.js → cancelarNota`); se a SEFAZ recusar, responde 409 `NFCE_NAO_CANCELADA` e só prossegue com `cancelar_sem_nota: true`. `POST /nfce/emitir` consulta a Focus antes de reemitir quando há tentativa com resultado desconhecido (evita nota duplicada). **Frete ainda não vai para a nota** — decisão fiscal pendente com o contador.
+- **Trocas/devoluções:** quantidade limitada ao que resta do item na venda (`trocas-util.js`); devolução grava `concluida_em` (migration 016) e `valor_devolvido` proporcional ao desconto; cancelar a venda depois não devolve estoque em dobro; troca exige o item novo.
+- **Permissões por cargo** seguem o menu (`Layout.jsx`): formas de pagamento = admin; relatórios gerenciais = admin/gerente; despesas, promoções, fechamento e exclusão de cliente = admin/gerente/caixa.
+- **Esc** fecha só o modal do topo (`utils/useEscapeKey.js` mantém uma pilha) — todo modal novo deve usar `useEscapeKey`.
+- **Backup automático:** retenção por dia (14 dias + 3 últimos), status em `configuracoes.backup_ultimo_ok/erro`, aviso no Dashboard para admin/gerente. Restaurar e limpar criam `antes-de-*.sqlite` em `backups-auto/`. Erros do processo principal vão para `%APPDATA%\pdv-loja-roupas\pdv-erros.log`.
+
+---
+
+## Funcionalidades adicionadas em 02/12/2026 (migration 017)
+
+- **Caixa** (`src/pages/Caixa.jsx`, `routes/caixa.js`, menu Financeiro › Caixa): abertura com valor inicial, sangria/suprimento (`caixa_movimentos`), fechamento com conferência. "Dinheiro esperado" = inicial + vendas em dinheiro + fiado recebido em dinheiro + suprimentos − sangrias; o fechamento grava `valor_esperado`, `valor_final` (contado) e `diferenca`. Abrir o caixa **não é obrigatório** para vender.
+- **Pagamento misto** (duas formas): `POST /vendas` aceita `pagamentos: [{forma_pagamento, valor, parcelas}]`; as partes vão para `venda_pagamentos` e `vendas.forma_pagamento` guarda o resumo ("Dinheiro + PIX"). Taxa de cartão é por parte. **Venda de forma única não tem linhas em `venda_pagamentos`** — use `pagamentos-util.js → pagamentosDaVenda()` em qualquer relatório por forma. Fiado não entra em misto; venda mista não tem a forma editável. A NFC-e leva uma entrada por forma.
+- **Fiado:** `clientes.limite_credito` (0 = sem limite, bloqueia a venda que ultrapassar) e `vendas.vencimento` (padrão 30 dias). O PDV mostra o saldo em aberto/vencido do cliente selecionado.
+- **PDV:** seletor de tamanho/cor quando o produto tem mais de uma variação com saldo (`variacaoProduto`); leitura contínua de código de barras (a janela não fecha a cada peça); desconto por item (`desconto_item`, R$ por unidade — entra no desconto total e no limite de senha); cupom automático ao finalizar (`configuracoes.cupom_auto_imprimir`, aba Operacional, exige impressora padrão).
 
 ---
 

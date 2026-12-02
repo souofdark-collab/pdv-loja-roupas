@@ -72,6 +72,9 @@ module.exports = (db) => {
   router.put('/configuracoes', requireAdmin, validate(ConfiguracoesPutSchema), (req, res) => {
     const data = req.body;
     for (const [chave, valor] of Object.entries(data)) {
+      // Status do backup é gravado pelo processo principal; a tela devolve o
+      // objeto inteiro de configs e sobrescreveria com valor antigo.
+      if (/^backup_(ultimo|drive_ultimo)_/.test(chave)) continue;
       const existing = db.findOne('configuracoes', { chave });
       if (existing) {
         db.update('configuracoes', existing.id, { valor: String(valor) });
@@ -95,7 +98,7 @@ module.exports = (db) => {
     res.json(pagamentos);
   });
 
-  router.post('/formas-pagamento', validate(FormaPagamentoCreateSchema), (req, res) => {
+  router.post('/formas-pagamento', requireAdmin, validate(FormaPagamentoCreateSchema), (req, res) => {
     const data = { ...req.body, ativa: normalizeAtiva(req.body.ativa, 1) };
     const maxOrdem = db.select('formas_pagamento').reduce((max, p) => Math.max(max, p.ordem || 0), 0);
     if (data.ordem === undefined) data.ordem = maxOrdem + 1;
@@ -103,7 +106,7 @@ module.exports = (db) => {
     res.json({ id: result.lastInsertRowid, ...data });
   });
 
-  router.put('/formas-pagamento/:id', validate(FormaPagamentoUpdateSchema), (req, res) => {
+  router.put('/formas-pagamento/:id', requireAdmin, validate(FormaPagamentoUpdateSchema), (req, res) => {
     const atual = db.findOne('formas_pagamento', { id: Number(req.params.id) });
     if (!atual) return res.status(404).json({ error: 'Forma de pagamento não encontrada' });
     db.update('formas_pagamento', req.params.id, {
@@ -113,7 +116,7 @@ module.exports = (db) => {
     res.json({ success: true });
   });
 
-  router.delete('/formas-pagamento/:id', (req, res) => {
+  router.delete('/formas-pagamento/:id', requireAdmin, (req, res) => {
     db.delete('formas_pagamento', req.params.id);
     res.json({ success: true });
   });
@@ -133,7 +136,10 @@ module.exports = (db) => {
     const exemplos = [];
 
     const commit = db.transaction(() => {
+      // Pagamento misto tem a taxa calculada por parte na hora da venda; nao recalcula aqui.
+      const mistas = new Set(db.select('venda_pagamentos').map(p => p.venda_id));
       for (const v of vendas) {
+        if (mistas.has(v.id)) { inalteradas++; continue; }
         const { pct, isCartao } = computeTaxaCartao({
           forma_pagamento: v.forma_pagamento,
           parcelas: v.parcelas,

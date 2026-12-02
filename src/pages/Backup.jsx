@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 const BACKUP_TABELAS = [
   'usuarios',
   'clientes',
@@ -22,174 +21,173 @@ const BACKUP_TABELAS = [
   'log_acoes',
   'abertura_caixa',
 ];
-
 export default function Backup({ user }) {
-  const [l, f] = useState(false);
-  const [h, y] = useState('');
-  const [p, j] = useState(null);
-  const [g, m] = useState(null);
-  const [a, s] = useState([]);
-  const [d, u] = useState(false);
-  const [v, w] = useState('');
-  const [_, P] = useState('');
-  const [k, A] = useState('');
-  const [$, ee] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [status, setStatus] = useState('');
+  const [backupData, setBackupData] = useState(null);
+  const [fileSelected, setFileSelected] = useState(null);
+  const [tablesInfo, setTablesInfo] = useState([]);
+  const [wipeModal, setWipeModal] = useState(false);
+  const [wipeLogin, setWipeLogin] = useState('');
+  const [wipeSenha, setWipeSenha] = useState('');
+  const [wipeErro, setWipeErro] = useState('');
+  const [pastaBackup, setPastaBackup] = useState('');
   const { askConfirm, withLoading, modalEl } = useModal();
-  useEscapeKey(d, () => {
-    u(false);
-    A('');
-    w('');
-    P('');
+  useEscapeKey(wipeModal, () => {
+    setWipeModal(false);
+    setWipeErro('');
+    setWipeLogin('');
+    setWipeSenha('');
   });
   useEffect(() => {
-    q();
+    loadTablesInfo();
     window.api
       .get('/api/configuracoes')
-      .then((oe) => {
-        if (oe && oe.backup_pasta_drive) {
-          ee(oe.backup_pasta_drive);
+      .then((config) => {
+        if (config && config.backup_pasta_drive) {
+          setPastaBackup(config.backup_pasta_drive);
         }
       })
       .catch(() => {});
   }, []);
-  const q = () => {
+  const loadTablesInfo = () => {
     window.api
       .get('/api/backup/export')
-      .then((oe) => {
-        s(
-          BACKUP_TABELAS.map((X) => ({
-            name: X,
-            count: (oe.data[X] || []).length,
+      .then((res) => {
+        setTablesInfo(
+          BACKUP_TABELAS.map((tabela) => ({
+            name: tabela,
+            count: (res.data[tabela] || []).length,
           })),
         );
       })
       .catch(() => {});
   };
-  const S = async () => {
-    var oe;
-    if (!((oe = window.electron) != null && oe.pickFolder)) {
-      y('Seleção de pasta indisponível (rode pelo app desktop).');
+  const escolherPasta = async () => {
+    var electronApi;
+    if (!((electronApi = window.electron) != null && electronApi.pickFolder)) {
+      setStatus('Seleção de pasta indisponível (rode pelo app desktop).');
       return;
     }
     try {
-      const X = await window.electron.pickFolder();
-      if (X.canceled || !X.path) return;
-      ee(X.path);
+      const resultado = await window.electron.pickFolder();
+      if (resultado.canceled || !resultado.path) return;
+      setPastaBackup(resultado.path);
       await window.api.put('/api/configuracoes', {
-        backup_pasta_drive: X.path,
+        backup_pasta_drive: resultado.path,
       });
-      y('Pasta de backup definida: ' + X.path);
-    } catch (X) {
-      y('Erro ao definir pasta: ' + (X?.message || ''));
+      setStatus('Pasta de backup definida: ' + resultado.path);
+    } catch (err) {
+      setStatus('Erro ao definir pasta: ' + (err?.message || ''));
     }
   };
-  const E = async () => {
-    var oe;
-    if (!$) {
-      y('Escolha uma pasta de backup primeiro.');
+  const salvarNaPasta = async () => {
+    var electronApi;
+    if (!pastaBackup) {
+      setStatus('Escolha uma pasta de backup primeiro.');
       return;
     }
-    if (!((oe = window.electron) != null && oe.saveBackupToFolder)) {
-      y('Gravação em pasta indisponível (rode pelo app desktop).');
+    if (!((electronApi = window.electron) != null && electronApi.saveBackupToFolder)) {
+      setStatus('Gravação em pasta indisponível (rode pelo app desktop).');
       return;
     }
-    f(true);
-    y('Gerando backup para o Google Drive...');
+    setLoading(true);
+    setStatus('Gerando backup para o Google Drive...');
     try {
-      const X = await withLoading('Salvando backup na pasta do Drive...', async () => {
-        const fe = await window.api.get('/api/backup/export');
-        const ie = new Date();
-        const K = (ce) => String(ce).padStart(2, '0');
-        const V = `pdv-backup-${ie.getFullYear()}-${K(ie.getMonth() + 1)}-${K(ie.getDate())}_${K(ie.getHours())}-${K(ie.getMinutes())}.json`;
-        return window.electron.saveBackupToFolder($, V, JSON.stringify(fe, null, 2));
+      const resultado = await withLoading('Salvando backup na pasta do Drive...', async () => {
+        const dados = await window.api.get('/api/backup/export');
+        const agora = new Date();
+        const doisDigitos = (numero) => String(numero).padStart(2, '0');
+        const nomeArquivo = `pdv-backup-${agora.getFullYear()}-${doisDigitos(agora.getMonth() + 1)}-${doisDigitos(agora.getDate())}_${doisDigitos(agora.getHours())}-${doisDigitos(agora.getMinutes())}.json`;
+        return window.electron.saveBackupToFolder(pastaBackup, nomeArquivo, JSON.stringify(dados, null, 2));
       });
-      if (X.success) {
-        y('Backup salvo na pasta do Drive: ' + X.path);
+      if (resultado.success) {
+        setStatus('Backup salvo na pasta do Drive: ' + resultado.path);
       } else {
-        y('Erro ao salvar na pasta: ' + (X.error || 'desconhecido'));
+        setStatus('Erro ao salvar na pasta: ' + (resultado.error || 'desconhecido'));
       }
-    } catch (X) {
-      y('Erro ao gerar backup: ' + (X?.message || ''));
+    } catch (err) {
+      setStatus('Erro ao gerar backup: ' + (err?.message || ''));
     }
-    f(false);
+    setLoading(false);
   };
-  const I = async () => {
-    f(true);
-    y('Exportando dados...');
+  const handleExport = async () => {
+    setLoading(true);
+    setStatus('Exportando dados...');
     try {
-      const oe = await withLoading('Exportando backup...', () => window.api.get('/api/backup/export'));
-      const X = new Blob([JSON.stringify(oe, null, 2)], {
+      const dados = await withLoading('Exportando backup...', () => window.api.get('/api/backup/export'));
+      const blob = new Blob([JSON.stringify(dados, null, 2)], {
         type: 'application/json',
       });
-      const fe = URL.createObjectURL(X);
-      const ie = document.createElement('a');
-      ie.href = fe;
-      ie.download = `pdv-backup-${new Date().toISOString().split('T')[0]}.json`;
-      ie.click();
-      URL.revokeObjectURL(fe);
-      y('Backup exportado com sucesso!');
-    } catch (oe) {
-      y('Erro ao exportar backup: ' + oe.message);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `pdv-backup-${new Date().toISOString().split('T')[0]}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setStatus('Backup exportado com sucesso!');
+    } catch (err) {
+      setStatus('Erro ao exportar backup: ' + err.message);
     }
-    f(false);
+    setLoading(false);
   };
-  const G = async (oe) => {
-    if ((oe.preventDefault(), !g)) {
-      y('Selecione um arquivo de backup');
+  const handleImport = async (evt) => {
+    if ((evt.preventDefault(), !fileSelected)) {
+      setStatus('Selecione um arquivo de backup');
       return;
     }
     askConfirm(
       'ATENÇÃO: Isso irá substituir TODOS os dados atuais pelos dados do backup. Deseja continuar?',
       async () => {
-        f(true);
-        y('Importando backup...');
+        setLoading(true);
+        setStatus('Importando backup...');
         try {
-          const X = await g.text();
-          const fe = JSON.parse(X);
-          if (!fe.data) {
-            y('Arquivo de backup inválido');
-            f(false);
+          const texto = await fileSelected.text();
+          const backup = JSON.parse(texto);
+          if (!backup.data) {
+            setStatus('Arquivo de backup inválido');
+            setLoading(false);
             return;
           }
           await withLoading('Restaurando backup...', () =>
             window.api.post('/api/backup/restore', {
-              data: fe.data,
-              integrity: fe.integrity,
+              data: backup.data,
+              integrity: backup.integrity,
             }),
           );
-          y('Backup restaurado com sucesso! Recarregando...');
+          setStatus('Backup restaurado com sucesso! Recarregando...');
           setTimeout(() => window.location.reload(), 2e3);
-        } catch (X) {
-          y('Erro ao importar: ' + X.message);
+        } catch (err) {
+          setStatus('Erro ao importar: ' + err.message);
         }
-        f(false);
+        setLoading(false);
       },
     );
   };
-  const te = async () => {
-    if ((A(''), !v.trim() || !_)) {
-      A('Preencha login e senha.');
+  const handleWipe = async () => {
+    if ((setWipeErro(''), !wipeLogin.trim() || !wipeSenha)) {
+      setWipeErro('Preencha login e senha.');
       return;
     }
     try {
-      f(true);
-      const oe = await withLoading('Limpando banco de dados...', () =>
+      setLoading(true);
+      const res = await withLoading('Limpando banco de dados...', () =>
         window.api.post('/api/backup/wipe', {
-          login: v.trim(),
-          senha: _,
+          login: wipeLogin.trim(),
+          senha: wipeSenha,
         }),
       );
-      if (oe && oe.success) {
-        u(false);
-        w('');
-        P('');
-        y('Banco de dados limpo com sucesso! Recarregando...');
+      if (res && res.success) {
+        setWipeModal(false);
+        setWipeLogin('');
+        setWipeSenha('');
+        setStatus('Banco de dados limpo com sucesso! Recarregando...');
         setTimeout(() => window.location.reload(), 2e3);
       }
-    } catch (oe) {
-      A(oe?.message || 'Erro ao limpar banco de dados.');
+    } catch (err) {
+      setWipeErro(err?.message || 'Erro ao limpar banco de dados.');
     }
-    f(false);
+    setLoading(false);
   };
   return (
     <div>
@@ -200,11 +198,11 @@ export default function Backup({ user }) {
       >
         Backup e Restauração
       </h1>
-      {d && (
+      {wipeModal && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(oe) => oe.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 420,
             }}
@@ -232,10 +230,10 @@ export default function Backup({ user }) {
             <div className="form-group">
               <label>Login do Administrador Principal</label>
               <input
-                value={v}
-                onChange={(oe) => {
-                  w(oe.target.value);
-                  A('');
+                value={wipeLogin}
+                onChange={(evt) => {
+                  setWipeLogin(evt.target.value);
+                  setWipeErro('');
                 }}
                 autoFocus
                 placeholder="ex: admin"
@@ -245,15 +243,15 @@ export default function Backup({ user }) {
               <label>Senha</label>
               <input
                 type="password"
-                value={_}
-                onChange={(oe) => {
-                  P(oe.target.value);
-                  A('');
+                value={wipeSenha}
+                onChange={(evt) => {
+                  setWipeSenha(evt.target.value);
+                  setWipeErro('');
                 }}
-                onKeyDown={(oe) => oe.key === 'Enter' && te()}
+                onKeyDown={(evt) => evt.key === 'Enter' && handleWipe()}
                 placeholder="Senha"
               />
-              {k && (
+              {wipeErro && (
                 <p
                   style={{
                     color: 'var(--danger)',
@@ -261,7 +259,7 @@ export default function Backup({ user }) {
                     marginTop: 4,
                   }}
                 >
-                  {k}
+                  {wipeErro}
                 </p>
               )}
             </div>
@@ -278,10 +276,10 @@ export default function Backup({ user }) {
                   flex: 1,
                 }}
                 onClick={() => {
-                  u(false);
-                  A('');
-                  w('');
-                  P('');
+                  setWipeModal(false);
+                  setWipeErro('');
+                  setWipeLogin('');
+                  setWipeSenha('');
                 }}
               >
                 Cancelar
@@ -291,8 +289,8 @@ export default function Backup({ user }) {
                 style={{
                   flex: 1,
                 }}
-                onClick={te}
-                disabled={l}
+                onClick={handleWipe}
+                disabled={loading}
               >
                 Confirmar Limpeza
               </button>
@@ -327,13 +325,13 @@ export default function Backup({ user }) {
           </p>
           <button
             className="btn-primary"
-            onClick={I}
-            disabled={l}
+            onClick={handleExport}
+            disabled={loading}
             style={{
               width: '100%',
             }}
           >
-            {l ? 'Exportando...' : 'Exportar Backup'}
+            {loading ? 'Exportando...' : 'Exportar Backup'}
           </button>
         </div>
         <div className="card">
@@ -353,11 +351,11 @@ export default function Backup({ user }) {
           >
             Restaure os dados a partir de um arquivo de backup JSON exportado anteriormente.
           </p>
-          <form onSubmit={G}>
+          <form onSubmit={handleImport}>
             <input
               type="file"
               accept=".json"
-              onChange={(oe) => m(oe.target.files[0])}
+              onChange={(evt) => setFileSelected(evt.target.files[0])}
               style={{
                 marginBottom: 12,
                 fontSize: 13,
@@ -366,12 +364,12 @@ export default function Backup({ user }) {
             <button
               type="submit"
               className="btn-warning"
-              disabled={l || !g}
+              disabled={loading || !fileSelected}
               style={{
                 width: '100%',
               }}
             >
-              {l ? 'Restaurando...' : 'Restaurar Backup'}
+              {loading ? 'Restaurando...' : 'Restaurar Backup'}
             </button>
           </form>
         </div>
@@ -409,31 +407,31 @@ export default function Backup({ user }) {
             flexWrap: 'wrap',
           }}
         >
-          <button className="btn-secondary" onClick={S} disabled={l}>
+          <button className="btn-secondary" onClick={escolherPasta} disabled={loading}>
             Escolher pasta
           </button>
           <span
             style={{
               fontSize: 13,
-              color: $ ? 'var(--text-primary)' : 'var(--text-secondary)',
+              color: pastaBackup ? 'var(--text-primary)' : 'var(--text-secondary)',
               wordBreak: 'break-all',
             }}
           >
-            {$ || 'Nenhuma pasta definida'}
+            {pastaBackup || 'Nenhuma pasta definida'}
           </span>
         </div>
         <button
           className="btn-primary"
-          onClick={E}
-          disabled={l || !$}
+          onClick={salvarNaPasta}
+          disabled={loading || !pastaBackup}
           style={{
             width: '100%',
           }}
         >
-          {l ? 'Salvando...' : 'Salvar backup na pasta'}
+          {loading ? 'Salvando...' : 'Salvar backup na pasta'}
         </button>
       </div>
-      {h && (
+      {status && (
         <div
           className="card"
           style={{
@@ -442,14 +440,14 @@ export default function Backup({ user }) {
         >
           <p
             style={{
-              color: h.includes('sucesso')
+              color: status.includes('sucesso')
                 ? 'var(--success)'
-                : h.includes('Erro')
+                : status.includes('Erro')
                   ? 'var(--danger)'
                   : 'var(--accent)',
             }}
           >
-            {h}
+            {status}
           </p>
         </div>
       )}
@@ -480,7 +478,7 @@ export default function Backup({ user }) {
         </p>
         <button
           className="btn-danger"
-          onClick={() => u(true)}
+          onClick={() => setWipeModal(true)}
           style={{
             width: '100%',
           }}
@@ -505,10 +503,10 @@ export default function Backup({ user }) {
             </tr>
           </thead>
           <tbody>
-            {a.map((oe) => (
-              <tr key={oe.name}>
-                <td>{oe.name.replace('_', ' ').replace(/\b\w/g, (X) => X.toUpperCase())}</td>
-                <td>{oe.count}</td>
+            {tablesInfo.map((tabela) => (
+              <tr key={tabela.name}>
+                <td>{tabela.name.replace('_', ' ').replace(/\b\w/g, (letra) => letra.toUpperCase())}</td>
+                <td>{tabela.count}</td>
               </tr>
             ))}
           </tbody>

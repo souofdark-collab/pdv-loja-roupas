@@ -1,31 +1,30 @@
 import { useState } from 'react';
 import { parseApiError } from '../utils/errors';
-
 export default function Login({ onLogin }) {
-  const [l, f] = useState('');
-  const [h, y] = useState('');
-  const [p, j] = useState('');
-  const [g, m] = useState(false);
-  const a = async (s) => {
-    s.preventDefault();
-    m(true);
-    j('');
+  const [login, setLogin] = useState('');
+  const [senha, setSenha] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
+    setLoading(true);
+    setError('');
     try {
-      const d = await window.api.post('/api/login', {
-        login: l,
-        senha: h,
+      const res = await window.api.post('/api/login', {
+        login,
+        senha,
       });
-      if (d.error) {
-        j(d.error);
+      if (res.error) {
+        setError(res.error);
       } else {
-        onLogin(d);
+        onLogin(res);
       }
-    } catch (d) {
-      const { status, cleanMsg } = parseApiError(d);
+    } catch (err) {
+      const { status, cleanMsg } = parseApiError(err);
       if (status === 401 || /senha|usu[aá]rio/i.test(cleanMsg)) {
-        j('Usuário ou senha incorretos');
+        setError('Usuário ou senha incorretos');
       } else {
-        j(
+        setError(
           status === 429
             ? cleanMsg || 'Muitas tentativas. Aguarde alguns minutos.'
             : cleanMsg && cleanMsg !== 'Failed to fetch'
@@ -34,7 +33,7 @@ export default function Login({ onLogin }) {
         );
       }
     }
-    m(false);
+    setLoading(false);
   };
   return (
     <div
@@ -71,13 +70,13 @@ export default function Login({ onLogin }) {
         >
           Faça login para continuar
         </p>
-        <form onSubmit={a}>
+        <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label>Usuário</label>
             <input
               type="text"
-              value={l}
-              onChange={(s) => f(s.target.value)}
+              value={login}
+              onChange={(evt) => setLogin(evt.target.value)}
               placeholder="Digite seu usuário"
               autoFocus
             />
@@ -86,13 +85,13 @@ export default function Login({ onLogin }) {
             <label>Senha</label>
             <input
               type="password"
-              value={h}
-              onChange={(s) => y(s.target.value)}
+              value={senha}
+              onChange={(evt) => setSenha(evt.target.value)}
               placeholder="Digite sua senha"
-              onKeyDown={(s) => s.key === 'Enter' && a(s)}
+              onKeyDown={(evt) => evt.key === 'Enter' && handleSubmit(evt)}
             />
           </div>
-          {p && (
+          {error && (
             <p
               style={{
                 color: 'var(--danger)',
@@ -100,7 +99,7 @@ export default function Login({ onLogin }) {
                 marginBottom: 12,
               }}
             >
-              {p}
+              {error}
             </p>
           )}
           <button
@@ -111,9 +110,9 @@ export default function Login({ onLogin }) {
               padding: 12,
               fontSize: 16,
             }}
-            disabled={g}
+            disabled={loading}
           >
-            {g ? 'Entrando...' : 'Entrar'}
+            {loading ? 'Entrando...' : 'Entrar'}
           </button>
         </form>
       </div>

@@ -1,8 +1,11 @@
 const express = require('express');
 const { validate, ClienteCreateSchema, ClienteUpdateSchema } = require('../validation');
 
+const { makeAuthMiddleware } = require('../auth-middleware');
+
 module.exports = (db) => {
   const router = express.Router();
+  const { requireOperador } = makeAuthMiddleware(db);
 
   router.get('/clientes', (req, res) => {
     res.json(db.select('clientes').sort((a, b) => a.nome.localeCompare(b.nome)));
@@ -26,7 +29,7 @@ module.exports = (db) => {
 
   router.post('/clientes', validate(ClienteCreateSchema), (req, res) => {
     const { nome, cpf, telefone, email, endereco, data_nascimento, criado_por_usuario_id } = req.body;
-    const result = db.insert('clientes', { nome, cpf: cpf || '', telefone: telefone || '', email: email || '', endereco: endereco || '', data_nascimento: data_nascimento || null, criado_por_usuario_id: criado_por_usuario_id || null, criado_em: new Date().toISOString() });
+    const result = db.insert('clientes', { nome, cpf: cpf || '', telefone: telefone || '', email: email || '', endereco: endereco || '', data_nascimento: data_nascimento || null, limite_credito: Number(req.body.limite_credito) || 0, criado_por_usuario_id: criado_por_usuario_id || null, criado_em: new Date().toISOString() });
     res.json({ id: result.lastInsertRowid, ...req.body });
   });
 
@@ -38,12 +41,20 @@ module.exports = (db) => {
     if (req.body.data_nascimento !== undefined) {
       updates.data_nascimento = req.body.data_nascimento || null;
     }
+    if (req.body.limite_credito !== undefined) updates.limite_credito = Number(req.body.limite_credito) || 0;
     db.update('clientes', req.params.id, updates);
     res.json({ id: Number(req.params.id), ...updates });
   });
 
-  router.delete('/clientes/:id', (req, res) => {
-    db.delete('clientes', req.params.id);
+  router.delete('/clientes/:id', requireOperador, (req, res) => {
+    const id = Number(req.params.id);
+    // Excluir o cliente solta o vínculo das vendas (ON DELETE SET NULL): uma
+    // dívida de fiado ficaria sem devedor.
+    const emAberto = db.select('vendas', { cliente_id: id }).some(v => v.status === 'finalizada' && Number(v.saldo_devedor) > 0);
+    if (emAberto) {
+      return res.status(400).json({ error: 'Cliente com fiado em aberto não pode ser excluído' });
+    }
+    db.delete('clientes', id);
     res.json({ success: true });
   });
 

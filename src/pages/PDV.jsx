@@ -7,738 +7,1027 @@ import { fuzzyMatch, normalize } from '../utils/fuzzySearch';
 import { buildPixPayload } from '../utils/pix';
 import { buildReceiptHTML } from '../utils/receipt';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
+const round2 = (valor) => Math.round((Number(valor) || 0) * 100) / 100;
+// Quantos produtos a busca do PDV desenha de uma vez (o resto aparece refinando a busca).
+const LIMITE_LISTA_PRODUTOS = 60;
 export default function PDV({ user, onClose, onCartChange }) {
-  const [h, y] = useState([]);
-  const [p, j] = useState([]);
-  const [g, m] = useState([]);
-  const [a, s] = useState([]);
-  const [d, u] = useState([]);
-  const [v, w] = useState('');
-  const [_, P] = useState([]);
-  const [k, A] = useState([]);
-  const [$, ee] = useState(null);
-  const [J, z] = useState(null);
-  const [T, q] = useState(null);
-  const [S, E] = useState(null);
-  const [I, G] = useState(false);
-  const [te, oe] = useState('');
-  const [X, fe] = useState(false);
-  const ie = useRef(null);
+  const [produtos, setProdutos] = useState([]);
+  const [estoque, setEstoque] = useState([]);
+  const [clientes, setClientes] = useState([]);
+  const [vendedores, setVendedores] = useState([]);
+  const [promocoes, setPromocoes] = useState([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [cart, setCart] = useState([]);
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [selectedVendedor, setSelectedVendedor] = useState(null);
+  const [saleVendedor, setSaleVendedor] = useState(null);
+  const [saleCaixa, setSaleCaixa] = useState(null);
+  const [showVendedorSelect, setShowVendedorSelect] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [cashFieldVisible, setCashFieldVisible] = useState(false);
+  const cashInputRef = useRef(null);
   useEffect(() => {
-    if (X && ie.current) {
-      ie.current.focus();
+    if (cashFieldVisible && cashInputRef.current) {
+      cashInputRef.current.focus();
     }
-  }, [X]);
-  const [K, V] = useState('');
-  const [ce, L] = useState(false);
-  const [ae, de] = useState(false);
-  const [Se, N] = useState(false);
-  const [W, be] = useState({
+  }, [cashFieldVisible]);
+  const [cashGiven, setCashGiven] = useState('');
+  const [showCheckout, setShowCheckout] = useState(false);
+  const [showClientSelect, setShowClientSelect] = useState(false);
+  const [showNewClient, setShowNewClient] = useState(false);
+  const [newClientForm, setNewClientForm] = useState({
     nome: '',
     cpf: '',
     telefone: '',
     email: '',
     endereco: '',
   });
-  const [ge, ke] = useState(null);
-  const [Te, Z] = useState(null);
-  const [se, Oe] = useState(false);
-  const [Ae, $e] = useState({
+  const [completedSale, setCompletedSale] = useState(null);
+  const [salePaymentInfo, setSalePaymentInfo] = useState(null);
+  const [showReceipt, setShowReceipt] = useState(false);
+  const [nfceEstado, setNfceEstado] = useState({
     status: 'idle',
     nota: null,
     error: null,
   });
-  const [qe, Q] = useState(false);
-  const [R, ye] = useState(false);
-  const [_e, je] = useState('');
-  const [B, we] = useState('percentual');
-  const [Fe, Ze] = useState('');
-  const [dt, At] = useState('fixo');
-  const [zt, Dn] = useState(false);
-  const [yt, nn] = useState('');
-  const [Mr, re] = useState('');
-  const De = useRef(null);
-  const [Me, Ge] = useState('');
-  const [et, Qe] = useState('');
-  const [me, gt] = useState(1);
-  const [Ct, jt] = useState('');
-  const [Hn, An] = useState([]);
-  const [Ke, rn] = useState({});
+  const [mostrarModalNfce, setMostrarModalNfce] = useState(false);
+  const [searchActive, setSearchActive] = useState(false);
+  const [descontoGlobal, setDescontoGlobal] = useState('');
+  const [descontoGlobalTipo, setDescontoGlobalTipo] = useState('percentual');
+  const [descontoGlobal2, setDescontoGlobal2] = useState('');
+  const [descontoGlobalTipo2, setDescontoGlobalTipo2] = useState('fixo');
+  const [barcodeMode, setBarcodeMode] = useState(false);
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [barcodeError, setBarcodeError] = useState('');
+  const barcodeInputRef = useRef(null);
+  const [clienteSearch, setClienteSearch] = useState('');
+  const [vendedorSearch, setVendedorSearch] = useState('');
+  const [parcelas, setParcelas] = useState(1);
+  const [frete, setFrete] = useState('');
+  const [formasPagamento, setFormasPagamento] = useState([]);
+  const [config, setConfig] = useState({});
   useRef(null);
-  const an = useRef(null);
-  const [Gt, ia] = useState(null);
-  const [ut, mn] = useState(null);
-  const [Qt, Ls] = useState(() => {
+  const receiptRef = useRef(null);
+  const autorizandoRef = useRef(false);
+  // Pagamento misto (duas formas), vencimento do fiado, seletor de variação,
+  // leitura contínua e fiado em aberto por cliente.
+  const [pagMisto, setPagMisto] = useState(false);
+  const [valorParte1, setValorParte1] = useState('');
+  const [segundaForma, setSegundaForma] = useState('');
+  const [vencimentoFiado, setVencimentoFiado] = useState('');
+  const [variacaoProduto, setVariacaoProduto] = useState(null);
+  const [barcodeUltimo, setBarcodeUltimo] = useState('');
+  const [fiadoAbertos, setFiadoAbertos] = useState([]);
+  const [toast, setToast] = useState(null);
+  const [descontoAuth, setDescontoAuth] = useState(null);
+  const [heldSales, setHeldSales] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem('pdv_held_sales') || '[]');
     } catch {
       return [];
     }
   });
-  const [sr, Gn] = useState(false);
-  const [zn, Qn] = useState(null);
-  const qa = (O) => {
-    Ls(O);
+  const [showHoldList, setShowHoldList] = useState(false);
+  const [holdLabelPrompt, setHoldLabelPrompt] = useState(null);
+  const persistHeldSales = (lista) => {
+    setHeldSales(lista);
     try {
-      localStorage.setItem('pdv_held_sales', JSON.stringify(O));
+      localStorage.setItem('pdv_held_sales', JSON.stringify(lista));
     } catch {}
   };
-  const Lo = (O) => {
-    if (k.length === 0) return;
-    const U = {
+  const holdSale = (etiqueta) => {
+    if (cart.length === 0) return;
+    const vendaEmEspera = {
       id: Date.now(),
-      label: O || `Venda ${new Date().toLocaleTimeString('pt-BR')}`,
-      cart: k,
-      cliente: $,
-      vendedor: J,
-      descontoGlobal: _e,
-      descontoGlobalTipo: B,
-      descontoGlobal2: Fe,
-      descontoGlobalTipo2: dt,
+      label: etiqueta || `Venda ${new Date().toLocaleTimeString('pt-BR')}`,
+      cart,
+      cliente: selectedClient,
+      vendedor: selectedVendedor,
+      descontoGlobal,
+      descontoGlobalTipo,
+      descontoGlobal2,
+      descontoGlobalTipo2,
       savedAt: new Date().toISOString(),
     };
-    qa([U, ...Qt]);
-    A([]);
-    ee(null);
-    z(null);
-    je('');
-    Ze('');
-    Qn(null);
+    persistHeldSales([vendaEmEspera, ...heldSales]);
+    setCart([]);
+    setSelectedClient(null);
+    setSelectedVendedor(null);
+    setDescontoGlobal('');
+    setDescontoGlobal2('');
+    setHoldLabelPrompt(null);
   };
-  const Fs = (O) => {
-    if (k.length > 0) {
+  const resumeHold = (vendaRetomada) => {
+    if (cart.length > 0) {
       showAlert('Finalize ou limpe o carrinho atual antes de retomar uma venda em espera.');
       return;
     }
-    A(O.cart || []);
-    ee(O.cliente || null);
-    z(O.vendedor || null);
-    je(O.descontoGlobal || '');
-    we(O.descontoGlobalTipo || 'percentual');
-    Ze(O.descontoGlobal2 || '');
-    At(O.descontoGlobalTipo2 || 'fixo');
-    qa(Qt.filter((U) => U.id !== O.id));
-    Gn(false);
+    // O carrinho foi guardado com os preços da hora; preço, promoção e saldo
+    // podem ter mudado desde então.
+    const avisos = [];
+    const carrinhoAtualizado = [];
+    for (const item of vendaRetomada.cart || []) {
+      const produto = produtos.find((p) => p.id === item.produto_id);
+      const itemEstoque = estoque.find((e) => e.id === item.estoque_id);
+      const nome = `${item.produto_nome}${item.tamanho || item.cor ? ` (${item.tamanho || '-'}/${item.cor || '-'})` : ''}`;
+      if (!produto || !itemEstoque || itemEstoque.quantidade <= 0) {
+        avisos.push(`${nome}: sem estoque — removido`);
+        continue;
+      }
+      const { preco, promo } = precoComPromocao(produto);
+      const quantidade = Math.min(item.quantidade, itemEstoque.quantidade);
+      if (quantidade < item.quantidade) avisos.push(`${nome}: quantidade reduzida para ${quantidade}`);
+      if (Math.abs(preco - Number(item.preco_unitario)) > 0.004) {
+        avisos.push(
+          `${nome}: preço atualizado de ${formatCurrency(item.preco_unitario)} para ${formatCurrency(preco)}`,
+        );
+      }
+      carrinhoAtualizado.push({
+        ...item,
+        quantidade,
+        categoria_id: produto.categoria_id,
+        preco_unitario: preco,
+        preco_original: produto.preco_venda,
+        preco_av: Number(produto.preco_av) || 0,
+        preco_custo: Number(produto.preco_custo) || 0,
+        promo_aplicada: promo,
+      });
+    }
+    setCart(carrinhoAtualizado);
+    if (avisos.length > 0) {
+      showAlert(`A venda em espera foi atualizada:\n${avisos.join('\n')}`);
+    }
+    setSelectedClient(vendaRetomada.cliente || null);
+    setSelectedVendedor(vendaRetomada.vendedor || null);
+    setDescontoGlobal(vendaRetomada.descontoGlobal || '');
+    setDescontoGlobalTipo(vendaRetomada.descontoGlobalTipo || 'percentual');
+    setDescontoGlobal2(vendaRetomada.descontoGlobal2 || '');
+    setDescontoGlobalTipo2(vendaRetomada.descontoGlobalTipo2 || 'fixo');
+    persistHeldSales(heldSales.filter((espera) => espera.id !== vendaRetomada.id));
+    setShowHoldList(false);
   };
-  const Xn = (O) => {
-    qa(Qt.filter((U) => U.id !== O));
+  const removeHold = (esperaId) => {
+    persistHeldSales(heldSales.filter((espera) => espera.id !== esperaId));
   };
-  const { showAlert, askConfirm, withLoading, modalEl } = useModal();
-  const Va = () =>
+  const { showAlert, askConfirm, askInput, withLoading, modalEl } = useModal();
+  const confirmCancel = () =>
     askConfirm(
       'Cancelar venda? Os itens do carrinho serão perdidos.',
       () => {
-        A([]);
-        je('');
-        Ze('');
-        we('percentual');
-        At('fixo');
+        setCart([]);
+        setDescontoGlobal('');
+        setDescontoGlobal2('');
+        setDescontoGlobalTipo('percentual');
+        setDescontoGlobalTipo2('fixo');
       },
       {
         confirmLabel: 'Cancelar Venda',
       },
     );
   useEffect(() => {
-    Is();
+    loadData();
   }, []);
-  const la = () => {
-    var O;
-    if (!((O = document.activeElement) == null)) {
-      O.blur();
+  const closeBarcodeMode = () => {
+    var elementoAtivo;
+    if (!((elementoAtivo = document.activeElement) == null)) {
+      elementoAtivo.blur();
     }
-    Dn(false);
-    nn('');
-    re('');
+    setBarcodeMode(false);
+    setBarcodeInput('');
+    setBarcodeError('');
+    setBarcodeUltimo('');
   };
-  const ca = () => {
-    var O;
-    if (!((O = document.activeElement) == null)) {
-      O.blur();
+  const closeCheckout = () => {
+    var elementoAtivo;
+    if (!((elementoAtivo = document.activeElement) == null)) {
+      elementoAtivo.blur();
     }
-    L(false);
+    setShowCheckout(false);
   };
   useEffect(() => {
-    if (zt) {
-      nn('');
-      re('');
+    if (barcodeMode) {
+      setBarcodeInput('');
+      setBarcodeError('');
       setTimeout(() => {
-        return De.current?.focus();
+        return barcodeInputRef.current?.focus();
       }, 50);
     }
-  }, [zt]);
-  const Is = () => {
-    window.api
-      .get('/api/produtos')
-      .then(y)
-      .catch(() => {});
+  }, [barcodeMode]);
+  const loadData = () => {
+    const avisarFalha = (err) =>
+      showAlert(
+        `Não foi possível carregar produtos e estoque (${parseApiError(err).cleanMsg || 'sem resposta do servidor'}). Feche e abra o PDV de novo.`,
+      );
+    window.api.get('/api/produtos').then(setProdutos).catch(avisarFalha);
     window.api
       .get('/api/estoque')
-      .then(j)
+      .then(setEstoque)
       .catch(() => {});
     window.api
       .get('/api/clientes')
-      .then(m)
+      .then(setClientes)
       .catch(() => {});
     window.api
       .get('/api/usuarios')
-      .then((O) => s(O.filter((U) => U.ativo && ['vendedor', 'caixa', 'gerente'].includes(U.cargo))))
+      .then((lista) =>
+        setVendedores(
+          lista.filter(
+            (usuario) => usuario.ativo && ['vendedor', 'caixa', 'gerente'].includes(usuario.cargo),
+          ),
+        ),
+      )
       .catch(() => {});
     window.api
       .get('/api/promocoes/ativas')
-      .then(u)
+      .then(setPromocoes)
+      .catch(() => {});
+    window.api
+      .get('/api/fiado/clientes')
+      .then(setFiadoAbertos)
       .catch(() => {});
     window.api
       .get('/api/formas-pagamento')
-      .then((O) => An(O.filter((U) => U.ativa)))
+      .then((lista) => setFormasPagamento(lista.filter((forma) => forma.ativa)))
       .catch(() => {});
     window.api
       .get('/api/configuracoes')
-      .then(rn)
+      .then(setConfig)
       .catch(() => {});
   };
   useEffect(() => {
-    const O = (U) => {
+    const handleKeyDown = (evt) => {
       if (
-        (U.key === 'F2' && k.length > 0 && (U.preventDefault(), L(true)),
-        U.key === 'F4' && k.length > 0 && (U.preventDefault(), Va()),
-        U.key === 'Enter' && v && /^\d{8,}$/.test(v))
+        (evt.key === 'F2' &&
+          cart.length > 0 &&
+          !showReceipt &&
+          !descontoAuth &&
+          (evt.preventDefault(), setShowCheckout(true)),
+        evt.key === 'F4' && cart.length > 0 && (evt.preventDefault(), confirmCancel()),
+        evt.key === 'Enter' && searchTerm && /^\d{8,}$/.test(searchTerm))
       ) {
-        U.preventDefault();
-        const le = $o(v);
-        if (le) {
-          const ve = at(v);
-          fa(le, ve);
+        evt.preventDefault();
+        const produtoEncontrado = findByBarcode(searchTerm);
+        if (produtoEncontrado) {
+          const estoqueEncontrado = findEstoqueByBarcode(searchTerm);
+          addToCart(produtoEncontrado, estoqueEncontrado);
         } else showAlert('Produto com código de barras não encontrado');
       }
-      if (U.key === 'Escape') {
-        if (se && ge) {
-          U.preventDefault();
-          Oe(false);
-          ke(null);
-          q(null);
-          E(null);
-          z(null);
-        } else {
-          if (ce) {
-            U.preventDefault();
-            ca();
-          }
-        }
-      }
     };
-    window.addEventListener('keydown', O);
-    return () => window.removeEventListener('keydown', O);
-  }, [k, v, h, ce, se, ge]);
-  const $o = (O) => {
-    const U = O.trim();
-    const le = p.find((ve) => ve.codigo_barras && ve.codigo_barras === U);
-    return le
-      ? h.find((ve) => ve.id === le.produto_id) || null
-      : h.find((ve) => ve.codigo_barras && ve.codigo_barras === U) || null;
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [cart, searchTerm, produtos, showCheckout, showReceipt, completedSale, descontoAuth]);
+  const findByBarcode = (codigo) => {
+    const codigoLimpo = codigo.trim();
+    const estoqueItem = estoque.find((item) => item.codigo_barras && item.codigo_barras === codigoLimpo);
+    return estoqueItem
+      ? produtos.find((produto) => produto.id === estoqueItem.produto_id) || null
+      : produtos.find((produto) => produto.codigo_barras && produto.codigo_barras === codigoLimpo) || null;
   };
-  const at = (O) => {
-    const U = O.trim();
-    const le = p.find((We) => We.codigo_barras && We.codigo_barras === U && We.quantidade > 0);
-    if (le) return le;
-    const ve = h.find((We) => We.codigo_barras && We.codigo_barras === U);
-    return (ve && p.find((We) => We.produto_id === ve.id && We.quantidade > 0)) || null;
+  const findEstoqueByBarcode = (codigo) => {
+    const codigoLimpo = codigo.trim();
+    const estoqueItem = estoque.find(
+      (item) => item.codigo_barras && item.codigo_barras === codigoLimpo && item.quantidade > 0,
+    );
+    if (estoqueItem) return estoqueItem;
+    const produtoEncontrado = produtos.find(
+      (produto) => produto.codigo_barras && produto.codigo_barras === codigoLimpo,
+    );
+    return (
+      (produtoEncontrado &&
+        estoque.find((item) => item.produto_id === produtoEncontrado.id && item.quantidade > 0)) ||
+      null
+    );
   };
-  const $s = (O) => {
-    if ((O.preventDefault(), !yt.trim())) return;
-    const U = $o(yt);
-    if (U) {
-      const le = at(yt);
-      fa(U, le);
-      la();
+  const handleBarcodeSubmit = (evt) => {
+    if ((evt.preventDefault(), !barcodeInput.trim())) return;
+    const produtoEncontrado = findByBarcode(barcodeInput);
+    if (produtoEncontrado) {
+      const estoqueEncontrado = findEstoqueByBarcode(barcodeInput);
+      // Leitura contínua: a janela fica aberta para a próxima peça (Esc encerra).
+      if (addToCart(produtoEncontrado, estoqueEncontrado)) {
+        setBarcodeUltimo(
+          `${produtoEncontrado.nome}${estoqueEncontrado && (estoqueEncontrado.tamanho || estoqueEncontrado.cor) ? ` (${estoqueEncontrado.tamanho || '-'}/${estoqueEncontrado.cor || '-'})` : ''}`,
+        );
+        setBarcodeError('');
+      } else {
+        setBarcodeUltimo('');
+      }
+      setBarcodeInput('');
+      setTimeout(() => {
+        return barcodeInputRef.current?.focus();
+      }, 50);
     } else {
-      re(`Produto não encontrado: "${yt}"`);
-      nn('');
+      setBarcodeUltimo('');
+      setBarcodeError(`Produto não encontrado: "${barcodeInput}"`);
+      setBarcodeInput('');
       setTimeout(() => {
-        return De.current?.focus();
+        return barcodeInputRef.current?.focus();
       }, 50);
     }
   };
-  const [$t, da] = useState(null);
-  const [Yn, qo] = useState(false);
-  const [Ua, lr] = useState(false);
-  const on = useRef(null);
-  const ua = () => {
-    var O;
-    if (!((O = document.activeElement) == null)) {
-      O.blur();
+  const [categoryFilter, setCategoryFilter] = useState(null);
+  const [showProductModal, setShowProductModal] = useState(false);
+  const [manualSearch, setManualSearch] = useState(false);
+  const productModalInputRef = useRef(null);
+  const closeProductModal = () => {
+    var elementoAtivo;
+    if (!((elementoAtivo = document.activeElement) == null)) {
+      elementoAtivo.blur();
     }
-    qo(false);
+    setShowProductModal(false);
   };
-  useEscapeKey(qe, () => Q(false));
-  useEscapeKey(Yn, ua);
-  useEscapeKey(ae, () => de(false));
-  useEscapeKey(Se, () => N(false));
-  useEscapeKey(I, () => G(false));
-  useEscapeKey(zt, la);
-  useEscapeKey(ce, ca);
-  useEscapeKey(!!zn, () => Qn(null));
-  useEscapeKey(sr, () => Gn(false));
-  useEscapeKey(!!ut, () => mn(null));
+  useEscapeKey(mostrarModalNfce, () => setMostrarModalNfce(false));
+  useEscapeKey(showProductModal, closeProductModal);
+  useEscapeKey(showClientSelect, () => setShowClientSelect(false));
+  useEscapeKey(showNewClient, () => setShowNewClient(false));
+  useEscapeKey(showVendedorSelect, () => setShowVendedorSelect(false));
+  useEscapeKey(barcodeMode, closeBarcodeMode);
+  useEscapeKey(showCheckout, closeCheckout);
+  useEscapeKey(!!variacaoProduto, () => setVariacaoProduto(null));
+  useEscapeKey(showReceipt && !!completedSale, () => fecharRecibo());
+  useEscapeKey(!!holdLabelPrompt, () => setHoldLabelPrompt(null));
+  useEscapeKey(showHoldList, () => setShowHoldList(false));
+  useEscapeKey(!!descontoAuth, () => setDescontoAuth(null));
   useEffect(() => {
-    if (Yn) {
-      w('');
-      P([]);
-      da(null);
+    if (showProductModal) {
+      setSearchTerm('');
+      setSearchResults([]);
+      setCategoryFilter(null);
       setTimeout(() => {
-        return on.current?.focus();
+        return productModalInputRef.current?.focus();
       }, 50);
     }
-  }, [Yn]);
-  const qt = useCallback(
-    (O) => {
-      if (!O) {
-        P([]);
+  }, [showProductModal]);
+  const searchProduct = useCallback(
+    (termo) => {
+      if (!termo) {
+        setSearchResults([]);
         return;
       }
-      const U = p.filter((ve) => ve.codigo_barras && ve.codigo_barras.includes(O)).map((ve) => ve.produto_id);
-      const le = h.filter((ve) => {
-        const We = fuzzyMatch(ve.nome, O);
-        const Je = ve.codigo_barras && ve.codigo_barras === O;
-        const wt = U.includes(ve.id);
-        return (We || Je || wt) && (!$t || ve.categoria_id === $t);
+      const produtoIdsPorCodigo = estoque
+        .filter((item) => item.codigo_barras && item.codigo_barras.includes(termo))
+        .map((item) => item.produto_id);
+      const resultados = produtos.filter((produto) => {
+        const correspondeNome = fuzzyMatch(produto.nome, termo);
+        const correspondeCodigo = produto.codigo_barras && produto.codigo_barras === termo;
+        const correspondeEstoque = produtoIdsPorCodigo.includes(produto.id);
+        return (
+          (correspondeNome || correspondeCodigo || correspondeEstoque) &&
+          (!categoryFilter || produto.categoria_id === categoryFilter)
+        );
       });
-      P(le);
+      setSearchResults(resultados);
     },
-    [h, p, $t],
+    [produtos, estoque, categoryFilter],
   );
   useEffect(() => {
-    if (Ua) {
-      qt(v);
+    if (manualSearch) {
+      searchProduct(searchTerm);
     }
-  }, [v, qt, Ua]);
-  const Vo = useMemo(() => {
-    const O = new Map();
-    h.forEach((U) => {
-      if (U.categoria_id && U.categoria_nome && !O.has(U.categoria_id)) {
-        O.set(U.categoria_id, U.categoria_nome);
+  }, [searchTerm, searchProduct, manualSearch]);
+  // Produtos sem nenhuma unidade em estoque não aparecem na busca do PDV (não podem ser vendidos).
+  const idsComEstoque = useMemo(
+    () => new Set(estoque.filter((item) => item.quantidade > 0).map((item) => item.produto_id)),
+    [estoque],
+  );
+  const categoriasFiltro = useMemo(() => {
+    const mapaCategorias = new Map();
+    produtos.forEach((produto) => {
+      if (!idsComEstoque.has(produto.id)) return;
+      if (produto.categoria_id && produto.categoria_nome && !mapaCategorias.has(produto.categoria_id)) {
+        mapaCategorias.set(produto.categoria_id, produto.categoria_nome);
       }
     });
-    return Array.from(O.entries())
-      .map(([U, le]) => ({
-        id: U,
-        nome: le,
+    return Array.from(mapaCategorias.entries())
+      .map(([categoriaId, categoriaNome]) => ({
+        id: categoriaId,
+        nome: categoriaNome,
       }))
-      .sort((U, le) => U.nome.localeCompare(le.nome));
-  }, [h]);
-  const qs = (O) => {
-    w(O.target.value);
-    lr(true);
-    ye(true);
-    qt(O.target.value);
+      .sort((catA, catB) => catA.nome.localeCompare(catB.nome));
+  }, [produtos, idsComEstoque]);
+  // Estoque disponível indexado por produto: a lista não varre o estoque
+  // inteiro para cada linha a cada tecla.
+  const estoquePorProduto = useMemo(() => {
+    const mapa = new Map();
+    for (const item of estoque) {
+      if (item.quantidade <= 0) continue;
+      if (!mapa.has(item.produto_id)) mapa.set(item.produto_id, []);
+      mapa.get(item.produto_id).push(item);
+    }
+    return mapa;
+  }, [estoque]);
+  const produtosModal = (
+    searchTerm
+      ? searchResults
+      : categoryFilter
+        ? produtos.filter((produto) => produto.categoria_id === categoryFilter)
+        : produtos
+  ).filter((produto) => idsComEstoque.has(produto.id));
+  const handleSearchChange = (evt) => {
+    setSearchTerm(evt.target.value);
+    // O efeito abaixo (manualSearch) já refaz a busca — chamar aqui duplicava o trabalho a cada tecla.
+    setManualSearch(true);
+    setSearchActive(true);
   };
-  const fa = (O, U = null) => {
-    const le = U || p.find((ht) => ht.produto_id === O.id && ht.quantidade > 0);
-    if (!le) {
+  const precoComPromocao = (produto) => {
+    const promocaoProduto = promocoes.find(
+      (promo) =>
+        promo.aplicavel_a === 'produto' &&
+        promo.regras &&
+        promo.regras.some((regra) => Number(regra.produto_id) === produto.id),
+    );
+    let preco = Number(produto.preco_venda) || 0;
+    if (promocaoProduto) {
+      preco =
+        promocaoProduto.tipo === 'percentual'
+          ? preco * (1 - promocaoProduto.valor / 100)
+          : Math.max(0, preco - promocaoProduto.valor);
+    }
+    // Centavos inteiros: é o que o servidor grava e o que vai para a NFC-e.
+    return { preco: round2(preco), promo: promocaoProduto ? promocaoProduto.nome : null };
+  };
+  const addToCart = (produto, estoqueItemOverride = null) => {
+    // Produto com mais de um tamanho/cor disponível: quem vende escolhe qual
+    // (antes baixava sempre a primeira variação com saldo).
+    if (!estoqueItemOverride) {
+      const variacoes = estoquePorProduto.get(produto.id) || [];
+      if (variacoes.length > 1) {
+        setVariacaoProduto(produto);
+        return false;
+      }
+    }
+    const itemEstoque =
+      estoqueItemOverride || estoque.find((item) => item.produto_id === produto.id && item.quantidade > 0);
+    if (!itemEstoque) {
       showAlert('Produto sem estoque disponível');
-      return;
+      return false;
     }
     try {
-      const ht = localStorage.getItem('pdv_recent_products');
-      const In = (ht ? JSON.parse(ht) : []).filter((Ws) => Ws !== O.id);
-      In.unshift(O.id);
-      localStorage.setItem('pdv_recent_products', JSON.stringify(In.slice(0, 10)));
+      const recentesJson = localStorage.getItem('pdv_recent_products');
+      const recentes = (recentesJson ? JSON.parse(recentesJson) : []).filter(
+        (recenteId) => recenteId !== produto.id,
+      );
+      recentes.unshift(produto.id);
+      localStorage.setItem('pdv_recent_products', JSON.stringify(recentes.slice(0, 10)));
     } catch {}
-    const ve = d.find(
-      (ht) =>
-        ht.aplicavel_a === 'produto' && ht.regras && ht.regras.some((Vt) => Number(Vt.produto_id) === O.id),
-    );
-    let We = O.preco_venda;
-    let Je = null;
-    if (ve) {
-      if (ve.tipo === 'percentual') {
-        We = We * (1 - ve.valor / 100);
-      } else {
-        We = Math.max(0, We - ve.valor);
-      }
-      Je = ve.nome;
-    }
-    const wt = k.find((ht) => ht.estoque_id === le.id);
-    if (wt) {
-      if (wt.quantidade >= le.quantidade) {
+    const { preco: precoFinal, promo: promoAplicada } = precoComPromocao(produto);
+    const itemCarrinho = cart.find((item) => item.estoque_id === itemEstoque.id);
+    if (itemCarrinho) {
+      if (itemCarrinho.quantidade >= itemEstoque.quantidade) {
         showAlert('Estoque insuficiente');
-        return;
+        return false;
       }
-      A(
-        k.map((ht) =>
-          ht.estoque_id === le.id
+      setCart(
+        cart.map((item) =>
+          item.estoque_id === itemEstoque.id
             ? {
-                ...ht,
-                quantidade: ht.quantidade + 1,
+                ...item,
+                quantidade: item.quantidade + 1,
               }
-            : ht,
+            : item,
         ),
       );
     } else
-      A([
-        ...k,
+      setCart([
+        ...cart,
         {
-          estoque_id: le.id,
-          produto_id: O.id,
-          produto_nome: O.nome,
-          preco_unitario: We,
-          preco_original: O.preco_venda,
-          preco_av: Number(O.preco_av) || 0,
-          preco_custo: Number(O.preco_custo) || 0,
-          promo_aplicada: Je,
+          estoque_id: itemEstoque.id,
+          produto_id: produto.id,
+          produto_nome: produto.nome,
+          categoria_id: produto.categoria_id,
+          preco_unitario: precoFinal,
+          preco_original: produto.preco_venda,
+          preco_av: Number(produto.preco_av) || 0,
+          preco_custo: Number(produto.preco_custo) || 0,
+          promo_aplicada: promoAplicada,
           quantidade: 1,
           desconto_item: 0,
-          tamanho: le.tamanho,
-          cor: le.cor,
+          tamanho: itemEstoque.tamanho,
+          cor: itemEstoque.cor,
         },
       ]);
-    w('');
-    P([]);
+    return true;
+    setSearchTerm('');
+    setSearchResults([]);
   };
   useEffect(() => {
     if (onCartChange) {
-      onCartChange(k);
+      onCartChange(cart);
     }
-  }, [k]);
-  const cr = (O) => {
-    A(k.filter((U) => U.estoque_id !== O));
+  }, [cart]);
+  // Desconto em um item do carrinho: "10%" ou valor em R$ por unidade. Entra no
+  // desconto total da venda e conta para o limite que exige senha.
+  const definirDescontoItem = (item) => {
+    askInput(
+      `Desconto em "${item.produto_nome}" — digite um percentual (ex.: 10%) ou o valor em R$ por unidade. Vazio remove.`,
+      (texto) => {
+        const bruto = String(texto || '').trim().replace(',', '.');
+        let desconto = 0;
+        if (bruto.endsWith('%')) desconto = item.preco_unitario * (Number(bruto.slice(0, -1)) / 100);
+        else if (bruto) desconto = Number(bruto);
+        if (!Number.isFinite(desconto) || desconto < 0) {
+          showAlert('Desconto inválido');
+          return;
+        }
+        desconto = Math.min(round2(desconto), item.preco_unitario);
+        setCart((atual) =>
+          atual.map((linha) => (linha.estoque_id === item.estoque_id ? { ...linha, desconto_item: desconto } : linha)),
+        );
+      },
+      {
+        title: 'Desconto no item',
+        placeholder: 'Ex.: 10% ou 5,00',
+        defaultValue: item.desconto_item ? String(item.desconto_item) : '',
+        confirmLabel: 'Aplicar',
+        danger: false,
+      },
+    );
   };
-  const Lr = (O, U) => {
-    const le = p.find((ve) => ve.id === O);
-    if (!le) {
+  const removeFromCart = (estoqueId) => {
+    setCart(cart.filter((item) => item.estoque_id !== estoqueId));
+  };
+  const updateCartQty = (estoqueId, novaQuantidade) => {
+    const itemEstoqueAtual = estoque.find((item) => item.id === estoqueId);
+    if (!itemEstoqueAtual) {
       showAlert('Item não encontrado no estoque atual. Recarregue o PDV.');
-      cr(O);
+      removeFromCart(estoqueId);
       return;
     }
-    if (U > le.quantidade) {
+    if (novaQuantidade > itemEstoqueAtual.quantidade) {
       showAlert('Estoque insuficiente');
       return;
     }
-    if (U <= 0) {
-      cr(O);
+    if (novaQuantidade <= 0) {
+      removeFromCart(estoqueId);
       return;
     }
-    A(
-      k.map((ve) =>
-        ve.estoque_id === O
+    setCart(
+      cart.map((item) =>
+        item.estoque_id === estoqueId
           ? {
-              ...ve,
-              quantidade: U,
+              ...item,
+              quantidade: novaQuantidade,
             }
-          : ve,
+          : item,
       ),
     );
   };
-  const Fr = (O) => {
-    if (O == null) return NaN;
-    const U = String(O).trim().replace(/\s/g, '').replace(',', '.');
-    return U === '' ? NaN : Number(U);
+  const parseValorRecebido = (valor) => {
+    if (valor == null) return NaN;
+    const valorNormalizado = String(valor).trim().replace(/\s/g, '').replace(',', '.');
+    return valorNormalizado === '' ? NaN : Number(valorNormalizado);
   };
-  const ft = k.reduce((O, U) => O + U.preco_unitario * U.quantidade, 0);
-  const Vs = k.reduce((O, U) => O + (U.desconto_item || 0) * U.quantidade, 0);
-  const Wa = useMemo(() => {
-    let O = 0;
-    for (const U of d) {
-      if (U.aplicavel_a === 'produto') continue;
-      const le = U.tipo === 'percentual' ? ft * (U.valor / 100) : Number(U.valor) || 0;
-      if (le > O) {
-        O = le;
+  const subtotal = cart.reduce((acc, item) => acc + item.preco_unitario * item.quantidade, 0);
+  const descontosItens = cart.reduce((acc, item) => acc + (item.desconto_item || 0) * item.quantidade, 0);
+  const descontoPromocao = useMemo(() => {
+    let maiorDesconto = 0;
+    // Mesma conta de electron/api/promocoes-util.js (o servidor confere).
+    for (const promocao of promocoes) {
+      if (promocao.aplicavel_a === 'produto') continue;
+      let base = subtotal;
+      if (promocao.aplicavel_a === 'categoria') {
+        // Promoção por categoria vale só para os itens daquelas categorias.
+        const categorias = new Set(
+          (promocao.regras || []).map((regra) => Number(regra.categoria_id)).filter(Boolean),
+        );
+        base = cart
+          .filter((item) => categorias.has(Number(item.categoria_id)))
+          .reduce((acc, item) => acc + item.preco_unitario * item.quantidade, 0);
+      }
+      const valorDesconto =
+        promocao.tipo === 'percentual'
+          ? base * (promocao.valor / 100)
+          : Math.min(Number(promocao.valor) || 0, base);
+      if (valorDesconto > maiorDesconto) {
+        maiorDesconto = valorDesconto;
       }
     }
-    return O;
-  }, [d, ft]);
-  const Ir = useMemo(
+    return round2(maiorDesconto);
+  }, [promocoes, subtotal, cart]);
+  const descontoAvista = useMemo(
     () =>
-      B !== 'avista'
+      descontoGlobalTipo !== 'avista'
         ? 0
-        : k.reduce((O, U) => {
-            const le = Number(U.preco_av) || 0;
-            return le > 0 && le < U.preco_unitario ? O + (U.preco_unitario - le) * U.quantidade : O;
+        : cart.reduce((acc, item) => {
+            const precoAvista = Number(item.preco_av) || 0;
+            return precoAvista > 0 && precoAvista < item.preco_unitario
+              ? acc + (item.preco_unitario - precoAvista) * item.quantidade
+              : acc;
           }, 0),
-    [k, B],
+    [cart, descontoGlobalTipo],
   );
-  const ha = useMemo(
+  const descontoInterna = useMemo(
     () =>
-      B !== 'interna'
+      descontoGlobalTipo !== 'interna'
         ? 0
-        : k.reduce((O, U) => {
-            const le = Number(U.preco_custo) || 0;
-            return le > 0 && le < U.preco_unitario ? O + (U.preco_unitario - le) * U.quantidade : O;
+        : cart.reduce((acc, item) => {
+            const precoCusto = Number(item.preco_custo) || 0;
+            return precoCusto > 0 && precoCusto < item.preco_unitario
+              ? acc + (item.preco_unitario - precoCusto) * item.quantidade
+              : acc;
           }, 0),
-    [k, B],
+    [cart, descontoGlobalTipo],
   );
-  const Ha = B === 'avista' || B === 'interna';
-  const Sn = B === 'interna';
-  const Us =
-    B === 'avista'
-      ? Ir
-      : B === 'interna'
-        ? ha
-        : _e
-          ? B === 'percentual'
-            ? ft * (Number(_e) / 100)
-            : Number(_e)
+  const usaPrecoEspecial = descontoGlobalTipo === 'avista' || descontoGlobalTipo === 'interna';
+  const vendaInterna = descontoGlobalTipo === 'interna';
+  const descontoGlobal1Valor =
+    descontoGlobalTipo === 'avista'
+      ? descontoAvista
+      : descontoGlobalTipo === 'interna'
+        ? descontoInterna
+        : descontoGlobal
+          ? descontoGlobalTipo === 'percentual'
+            ? subtotal * (Number(descontoGlobal) / 100)
+            : Number(descontoGlobal)
           : 0;
-  const Ga = !Sn && Fe ? (dt === 'percentual' ? ft * (Number(Fe) / 100) : Number(Fe)) : 0;
-  const Ue = Vs + Wa + Us + Ga;
-  const $r = Math.max(0, Number(Ct) || 0);
-  const Bn = Math.max(0, ft - Ue + $r);
-  const gn = Fr(K);
-  const Uo = X && Number.isFinite(gn) ? Math.max(0, gn - Bn) : 0;
-  const ot = (O) => `R$ ${Number(O).toFixed(2)}`;
-  const Wo = async (O) => {
-    if (!(!ge || !O)) {
+  const descontoGlobal2Valor =
+    !vendaInterna && descontoGlobal2
+      ? descontoGlobalTipo2 === 'percentual'
+        ? subtotal * (Number(descontoGlobal2) / 100)
+        : Number(descontoGlobal2)
+      : 0;
+  // Nunca maior que o subtotal: a tela mostrava R$ 0,00 mas mandava o desconto
+  // bruto, e a venda era gravada com total negativo.
+  const descontos = Math.min(
+    round2(descontosItens + descontoPromocao + descontoGlobal1Valor + descontoGlobal2Valor),
+    round2(subtotal),
+  );
+  // Parte do desconto que é decisão de quem está vendendo (conta para o limite
+  // que exige senha). Promoções e preço à vista são preços da loja, não contam.
+  const descontoManual =
+    descontosItens +
+    (usaPrecoEspecial ? 0 : descontoGlobal1Valor) +
+    descontoGlobal2Valor +
+    (vendaInterna ? descontoInterna : 0);
+  const freteValor = Math.max(0, Number(frete) || 0);
+  const total = round2(Math.max(0, subtotal - descontos + freteValor));
+  const ehFiado = /fiado|credi[aá]rio/i.test(paymentMethod);
+  const mistoAtivo = pagMisto && !ehFiado && !!paymentMethod;
+  const parte1 = mistoAtivo ? round2(parseValorRecebido(valorParte1)) : total;
+  const parte2 = mistoAtivo ? round2(total - (Number.isFinite(parte1) ? parte1 : 0)) : 0;
+  const formaCredito = /cr[eé]dito/i.test(paymentMethod)
+    ? paymentMethod
+    : mistoAtivo && /cr[eé]dito/i.test(segundaForma)
+      ? segundaForma
+      : '';
+  const valorNoCredito = formaCredito === paymentMethod ? parte1 : parte2;
+  // Quanto da venda entra em dinheiro (para "valor recebido" e troco).
+  const temDinheiro = cashFieldVisible || (mistoAtivo && /dinheiro/i.test(segundaForma));
+  const valorEmDinheiro = !mistoAtivo ? total : cashFieldVisible ? parte1 : parte2;
+  const fiadoDoCliente = selectedClient ? fiadoAbertos.find((f) => f.cliente_id === selectedClient.id) : null;
+  const valorRecebidoNumero = parseValorRecebido(cashGiven);
+  const troco =
+    temDinheiro && Number.isFinite(valorRecebidoNumero) ? Math.max(0, valorRecebidoNumero - valorEmDinheiro) : 0;
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
+  // `vendaParam`: logo após finalizar, o estado completedSale ainda não chegou
+  // a esta closure — sem o parâmetro a DANFCE da emissão automática não imprimia.
+  const imprimirDanfce = async (nota, vendaParam = null) => {
+    const vendaDanfce = vendaParam || completedSale;
+    if (!(!vendaDanfce || !nota)) {
       await withLoading('Preparando impressão da DANFCE...', async () => {
-        var We;
-        const U = buildDanfceHTML({
-          sale: ge,
-          items: ge.itens || [],
-          cliente: $,
-          nota: O,
-          config: Ke,
+        var electronApi;
+        const html = buildDanfceHTML({
+          sale: vendaDanfce,
+          items: vendaDanfce.itens || [],
+          cliente: selectedClient,
+          nota,
+          config,
         });
-        const le = Ke.impressora_padrao;
-        if (le && (We = window.electron) != null && We.printReceipt) {
-          const Je = await window.electron.printReceipt(U, le);
-          if (Je != null && Je.success) return;
+        const impressora = config.impressora_padrao;
+        if (impressora && (electronApi = window.electron) != null && electronApi.printReceipt) {
+          const resultado = await window.electron.printReceipt(html, impressora);
+          if (resultado != null && resultado.success) return;
         }
-        const ve = window.open('', '_blank');
-        if (ve) {
-          ve.document.write(U);
-          ve.document.close();
-          ve.focus();
+        const janela = window.open('', '_blank');
+        if (janela) {
+          janela.document.write(html);
+          janela.document.close();
+          janela.focus();
           setTimeout(() => {
-            ve.print();
+            janela.print();
           }, 500);
         }
       });
     }
   };
-  const dr = async (O) => {
-    $e({
+  const emitirNfceVenda = async (vendaId, vendaParam = null) => {
+    setNfceEstado({
       status: 'emitting',
       nota: null,
       error: null,
     });
     try {
-      const U = await withLoading(
+      const nota = await withLoading(
         `Emitindo NFC-e na SEFAZ...
 Aguarde, isso pode levar alguns segundos.`,
         () =>
           emitirNfce({
-            venda_id: O,
+            venda_id: vendaId,
             usuario_id: user?.id,
           }),
       );
-      if (U.status === 'autorizada') {
-        $e({
+      if (nota.status === 'autorizada') {
+        setNfceEstado({
           status: 'authorized',
-          nota: U,
+          nota,
           error: null,
         });
-        if (!U.alreadyAuthorized) {
-          Wo(U);
+        if (!nota.alreadyAuthorized) {
+          imprimirDanfce(nota, vendaParam);
         }
       } else {
-        if (U.status === 'processando') {
-          $e({
+        if (nota.status === 'processando') {
+          setNfceEstado({
             status: 'processing',
-            nota: U,
-            error: 'Aguardando autorização SEFAZ. Use "Sincronizar" em Vendas.',
+            nota,
+            error:
+              'Aguardando autorização da SEFAZ. Tente emitir de novo em alguns segundos (o sistema confere antes de reenviar).',
           });
         } else {
-          $e({
+          setNfceEstado({
             status: 'rejected',
-            nota: U,
-            error: U.motivo_rejeicao || 'NFC-e não autorizada',
+            nota,
+            error: nota.motivo_rejeicao || 'NFC-e não autorizada',
           });
         }
       }
-    } catch (U) {
-      const le = U?.message || 'Erro ao emitir NFC-e';
-      $e({
+    } catch (err) {
+      const mensagem = err?.message || 'Erro ao emitir NFC-e';
+      setNfceEstado({
         status: 'error',
         nota: null,
-        error: le,
+        error: mensagem,
       });
     }
   };
-  const qr = async (O = false) => {
-    if (k.length === 0) return;
-    if (!$) {
+  const fecharRecibo = () => {
+    setShowReceipt(false);
+    setCompletedSale(null);
+    setSaleVendedor(null);
+    setSaleCaixa(null);
+    setSelectedVendedor(null);
+    // O cliente também sai: a próxima venda não pode herdar o anterior (em
+    // fiado a dívida iria para a pessoa errada).
+    setSelectedClient(null);
+    setNfceEstado({
+      status: 'idle',
+      nota: null,
+      error: null,
+    });
+    setMostrarModalNfce(false);
+  };
+  // `autorizado` só vale quando é exatamente true: o botão "Confirmar
+  // Pagamento" passava o evento do clique aqui e a senha do gerente nunca era pedida.
+  const finalizeSale = async (autorizado = false, credenciais = null) => {
+    autorizado = autorizado === true;
+    if (cart.length === 0) return;
+    if (!paymentMethod) {
+      showAlert('Selecione a forma de pagamento');
+      return;
+    }
+    if (!selectedClient) {
       showAlert('Selecione um cliente antes de finalizar a venda');
       return;
     }
-    if (!J) {
+    if (!selectedVendedor) {
       showAlert('Selecione um vendedor antes de finalizar a venda');
       return;
     }
-    if (X) {
-      if (!Number.isFinite(gn)) {
+    if (mistoAtivo) {
+      if (!segundaForma) {
+        showAlert('Escolha a segunda forma de pagamento');
+        return;
+      }
+      if (!Number.isFinite(parte1) || parte1 <= 0 || parte1 >= total) {
+        showAlert(`Informe quanto será pago em ${paymentMethod} (maior que zero e menor que o total)`);
+        return;
+      }
+    }
+    if (temDinheiro) {
+      if (!Number.isFinite(valorRecebidoNumero)) {
         showAlert('Informe um valor recebido válido');
         return;
       }
-      if (gn < Bn) {
+      if (valorRecebidoNumero < valorEmDinheiro - 0.001) {
         showAlert('Valor insuficiente');
         return;
       }
     }
-    const U = user && (user.cargo === 'admin' || user.cargo === 'gerente');
-    if (!O && !U && ft > 0) {
-      const le = Number(Ke.desconto_max_sem_senha) || 0;
-      const ve = (Ue / ft) * 100;
-      const We = le > 0 && ve > le;
-      const Je = B === 'interna';
-      if (Je || We) {
-        mn({
+    const ehAdmin = user && (user.cargo === 'admin' || user.cargo === 'gerente');
+    if (!autorizado && !ehAdmin && subtotal > 0) {
+      const limiteDesconto = Number(config.desconto_max_sem_senha) || 0;
+      const percentualDesconto = (descontoManual / subtotal) * 100;
+      const excedeLimite = limiteDesconto > 0 && percentualDesconto > limiteDesconto;
+      const ehInterna = descontoGlobalTipo === 'interna';
+      if (ehInterna || excedeLimite) {
+        setDescontoAuth({
           login: '',
           senha: '',
           erro: '',
-          pct: ve,
-          limite: le,
-          interna: Je,
+          pct: percentualDesconto,
+          limite: limiteDesconto,
+          interna: ehInterna,
         });
         return;
       }
     }
     try {
-      const le = await withLoading('Registrando venda...', () =>
+      const venda = await withLoading('Registrando venda...', () =>
         window.api.post('/api/vendas', {
-          cliente_id: $ ? $.id : null,
+          cliente_id: selectedClient ? selectedClient.id : null,
           usuario_id: user.id,
-          vendedor_id: J ? J.id : null,
-          itens: k.map((Je) => ({
-            estoque_id: Je.estoque_id,
-            produto_id: Je.produto_id,
-            quantidade: Je.quantidade,
-            preco_unitario: Je.preco_unitario,
-            desconto_item: Je.desconto_item || 0,
+          vendedor_id: selectedVendedor ? selectedVendedor.id : null,
+          itens: cart.map((item) => ({
+            estoque_id: item.estoque_id,
+            produto_id: item.produto_id,
+            quantidade: item.quantidade,
+            preco_unitario: item.preco_unitario,
+            desconto_item: item.desconto_item || 0,
           })),
-          forma_pagamento: te,
-          desconto: Ue,
-          frete: $r,
-          parcelas: te.toLowerCase().includes('crédito') ? me : null,
+          forma_pagamento: mistoAtivo ? `${paymentMethod} + ${segundaForma}` : paymentMethod,
+          ...(mistoAtivo
+            ? {
+                pagamentos: [
+                  {
+                    forma_pagamento: paymentMethod,
+                    valor: parte1,
+                    parcelas: formaCredito === paymentMethod ? parcelas : null,
+                  },
+                  {
+                    forma_pagamento: segundaForma,
+                    valor: parte2,
+                    parcelas: formaCredito === segundaForma ? parcelas : null,
+                  },
+                ],
+              }
+            : {}),
+          ...(ehFiado && vencimentoFiado ? { vencimento: vencimentoFiado } : {}),
+          desconto: descontos,
+          frete: freteValor,
+          parcelas: formaCredito ? parcelas : null,
+          ...(credenciais ? { admin_credentials: credenciais } : {}),
         }),
       );
-      ke({
-        ...le,
-        vendedor_nome: J?.nome || le.vendedor_nome || '',
+      setCompletedSale({
+        ...venda,
+        vendedor_nome: selectedVendedor?.nome || venda.vendedor_nome || '',
       });
-      q(J);
-      E(user);
-      const ve = X;
-      Z({
-        paymentMethod: te,
-        cashGiven: ve ? gn : null,
-        troco: ve ? Math.max(0, gn - Bn) : null,
-      });
-      A([]);
-      V('');
-      oe('');
-      fe(false);
-      gt(1);
-      jt('');
-      je('');
-      Ze('');
-      we('percentual');
-      At('fixo');
-      L(false);
-      Oe(true);
+      setSaleVendedor(selectedVendedor);
+      setSaleCaixa(user);
+      const pagouEmDinheiro = temDinheiro;
+      const infoPagamento = {
+        paymentMethod: mistoAtivo
+          ? `${paymentMethod} ${formatCurrency(parte1)} + ${segundaForma} ${formatCurrency(parte2)}`
+          : paymentMethod,
+        cashGiven: pagouEmDinheiro ? valorRecebidoNumero : null,
+        troco: pagouEmDinheiro ? Math.max(0, valorRecebidoNumero - valorEmDinheiro) : null,
+      };
+      setSalePaymentInfo(infoPagamento);
+      setPagMisto(false);
+      setValorParte1('');
+      setSegundaForma('');
+      setVencimentoFiado('');
+      // Cupom automático (Configurações › Operacional), só com impressora definida.
+      if (String(config.cupom_auto_imprimir || '0') === '1' && config.impressora_padrao) {
+        handlePrint(
+          { ...venda, vendedor_nome: selectedVendedor?.nome || venda.vendedor_nome || '' },
+          infoPagamento,
+        );
+      }
+      window.api
+        .get('/api/fiado/clientes')
+        .then(setFiadoAbertos)
+        .catch(() => {});
+      setCart([]);
+      setCashGiven('');
+      setPaymentMethod('');
+      setCashFieldVisible(false);
+      setParcelas(1);
+      setFrete('');
+      setDescontoGlobal('');
+      setDescontoGlobal2('');
+      setDescontoGlobalTipo('percentual');
+      setDescontoGlobalTipo2('fixo');
+      setShowCheckout(false);
+      setShowReceipt(true);
       window.dispatchEvent(
         new CustomEvent('pdv:venda-finalizada', {
           detail: {
-            vendaId: le.id,
+            vendaId: venda.id,
           },
         }),
       );
-      $e({
+      setNfceEstado({
         status: 'idle',
         nota: null,
         error: null,
       });
-      if (String(Ke.nfce_auto_emitir || '0') === '1') {
-        dr(le.id);
+      if (String(config.nfce_auto_emitir || '0') === '1') {
+        emitirNfceVenda(venda.id, venda);
       } else {
-        Q(true);
+        setMostrarModalNfce(true);
       }
-      window.api.get('/api/estoque').then((Je) => {
-        j(Je);
-        const wt = new Set(k.map((Vt) => Vt.estoque_id));
-        const ht = Je.filter((Vt) => wt.has(Vt.id) && Vt.quantidade <= Vt.minimo);
-        if (ht.length > 0) {
-          const Vt = ht.map((In) => `${In.produto_nome} (${In.tamanho}/${In.cor}): ${In.quantidade}`).join(`
+      window.api.get('/api/estoque').then((estoqueAtual) => {
+        setEstoque(estoqueAtual);
+        const idsVendidos = new Set(cart.map((item) => item.estoque_id));
+        const estoqueBaixo = estoqueAtual.filter(
+          (item) => idsVendidos.has(item.id) && item.quantidade <= item.minimo,
+        );
+        if (estoqueBaixo.length > 0) {
+          const linhas = estoqueBaixo.map(
+            (item) => `${item.produto_nome} (${item.tamanho}/${item.cor}): ${item.quantidade}`,
+          ).join(`
 `);
-          ia({
+          setToast({
             msg: `Estoque baixo após venda:
-${Vt}`,
+${linhas}`,
             type: 'warning',
           });
-          setTimeout(() => ia(null), 6e3);
+          setTimeout(() => setToast(null), 6e3);
         }
       });
-      window.api.get('/api/produtos').then(y);
-    } catch (le) {
-      showAlert(le?.message || 'Erro ao finalizar venda');
+      window.api.get('/api/produtos').then(setProdutos);
+    } catch (err) {
+      // O servidor também confere o limite de desconto; se ele pedir
+      // autorização (ou recusar a senha), abre/mantém o pedido de senha.
+      if (err?.data?.code === 'DESCONTO_REQUER_AUTORIZACAO') {
+        setDescontoAuth({
+          login: credenciais ? credenciais.login : '',
+          senha: '',
+          erro: credenciais ? parseApiError(err).cleanMsg || 'Credenciais inválidas' : '',
+          pct: subtotal > 0 ? (descontoManual / subtotal) * 100 : 0,
+          limite: Number(err.data.limite_pct) || Number(config.desconto_max_sem_senha) || 0,
+          interna: descontoGlobalTipo === 'interna',
+        });
+        return;
+      }
+      showAlert(parseApiError(err).cleanMsg || 'Erro ao finalizar venda');
     }
   };
-  const Mn = async (O) => {
-    O.preventDefault();
+  const handleCreateClient = async (evt) => {
+    evt.preventDefault();
     try {
-      const U = await window.api.post('/api/clientes', W);
-      const le = await window.api.get('/api/clientes');
-      m(le);
-      const ve = le.find((We) => We.id === U.id);
-      if (ve) {
-        ee(ve);
+      const novoCliente = await window.api.post('/api/clientes', newClientForm);
+      const listaClientes = await window.api.get('/api/clientes');
+      setClientes(listaClientes);
+      const clienteCriado = listaClientes.find((cliente) => cliente.id === novoCliente.id);
+      if (clienteCriado) {
+        setSelectedClient(clienteCriado);
       }
-      be({
+      setNewClientForm({
         nome: '',
         cpf: '',
         telefone: '',
         email: '',
         endereco: '',
       });
-      N(false);
-      de(false);
-    } catch (U) {
-      showAlert(U?.message || 'Erro ao cadastrar cliente');
+      setShowNewClient(false);
+      setShowClientSelect(false);
+    } catch (err) {
+      showAlert(err?.message || 'Erro ao cadastrar cliente');
     }
   };
-  const Ln = (O, U) =>
+  const gerarReciboHTML = (venda, infoPagamento) =>
     buildReceiptHTML({
-      sale: O,
-      config: Ke,
-      cliente: $,
-      vendedor: T || J,
-      caixa: S || user,
-      payInfo: U,
+      sale: venda,
+      config,
+      cliente: selectedClient,
+      vendedor: saleVendedor || selectedVendedor,
+      caixa: saleCaixa || user,
+      payInfo: infoPagamento,
     });
-  const Fn = async () => {
-    if (ge) {
+  // Os parâmetros servem para a impressão automática logo após a venda (o
+  // estado completedSale ainda não chegou). O botão passa o evento do clique,
+  // por isso só vale quando é mesmo uma venda.
+  const handlePrint = async (vendaParam, pagamentoParam) => {
+    const vendaCupom = vendaParam && vendaParam.id && vendaParam.itens ? vendaParam : completedSale;
+    const pagamentoCupom = vendaCupom === completedSale ? salePaymentInfo : pagamentoParam;
+    if (vendaCupom) {
       await withLoading('Preparando impressão...', async () => {
-        var le;
-        const O = Ln(ge, Te);
-        const U = Ke.impressora_padrao;
-        if (U && (le = window.electron) != null && le.printReceipt) {
-          const ve = await window.electron.printReceipt(O, U);
-          if (!ve.success) {
-            showAlert('Falha ao imprimir: ' + (ve.reason || 'erro'));
+        var electronApi;
+        const html = gerarReciboHTML(vendaCupom, pagamentoCupom);
+        const impressora = config.impressora_padrao;
+        if (impressora && (electronApi = window.electron) != null && electronApi.printReceipt) {
+          const resultado = await window.electron.printReceipt(html, impressora);
+          if (!resultado.success) {
+            showAlert('Falha ao imprimir: ' + (resultado.reason || 'erro'));
           }
         } else {
-          const ve = window.open('', '_blank');
-          if (!ve) return;
-          ve.document.write(O);
-          ve.document.close();
-          ve.focus();
+          const janela = window.open('', '_blank');
+          if (!janela) return;
+          janela.document.write(html);
+          janela.document.close();
+          janela.focus();
           setTimeout(() => {
-            ve.print();
-            ve.close();
+            janela.print();
+            janela.close();
           }, 250);
         }
       });
     }
   };
-  return se && ge ? (
+  return showReceipt && completedSale ? (
     <div
       style={{
         display: 'flex',
@@ -749,7 +1038,7 @@ ${Vt}`,
     >
       <div
         className="card"
-        ref={an}
+        ref={receiptRef}
         style={{
           maxWidth: 400,
           width: '100%',
@@ -776,85 +1065,92 @@ ${Vt}`,
               fontSize: 15,
             }}
           >
-            {Ke.empresa_nome || 'TS Concept PDV'}
+            {config.empresa_nome || 'TS Concept PDV'}
           </p>
-          {Ke.empresa_endereco && (
+          {config.empresa_endereco && (
             <p
               style={{
                 textAlign: 'center',
                 fontSize: 12,
               }}
             >
-              {Ke.empresa_endereco}
+              {config.empresa_endereco}
             </p>
           )}
-          {Ke.empresa_cnpj && (
+          {config.empresa_cnpj && (
             <p
               style={{
                 textAlign: 'center',
                 fontSize: 12,
               }}
             >
-              CNPJ: {Ke.empresa_cnpj}
+              CNPJ: {config.empresa_cnpj}
             </p>
           )}
-          {Ke.empresa_contato && (
+          {config.empresa_contato && (
             <p
               style={{
                 textAlign: 'center',
                 fontSize: 12,
               }}
             >
-              Tel: {Ke.empresa_contato}
+              Tel: {config.empresa_contato}
             </p>
           )}
           <p>--------------------------------</p>
           <p>
-            <strong>Venda #{ge.id}</strong>
+            <strong>Venda #{completedSale.id}</strong>
           </p>
-          <p>Data: {new Date(ge.data).toLocaleString('pt-BR')}</p>
+          <p>Data: {new Date(completedSale.data).toLocaleString('pt-BR')}</p>
           <p>--------------------------------</p>
-          {$ && (
+          {selectedClient && (
             <p>
-              Cliente: {$.nome}
-              {$.cpf ? ` | CPF: ${$.cpf}` : ''}
+              Cliente: {selectedClient.nome}
+              {selectedClient.cpf ? ` | CPF: ${selectedClient.cpf}` : ''}
             </p>
           )}
-          {(T || S) && (
+          {(saleVendedor || saleCaixa) && (
             <p>
-              <strong>Vendedor:</strong> {T ? T.nome : S.nome}
+              <strong>Vendedor:</strong> {saleVendedor ? saleVendedor.nome : saleCaixa.nome}
             </p>
           )}
           <p>--------------------------------</p>
-          {ge.itens.map((O, U) => (
-            <p key={U}>
-              {O.produto_nome}
-              {O.tamanho || O.cor ? ` (${O.tamanho || '-'}/${O.cor || '-'})` : ''}
+          {completedSale.itens.map((item, idx) => (
+            <p key={idx}>
+              {item.produto_nome}
+              {item.tamanho || item.cor ? ` (${item.tamanho || '-'}/${item.cor || '-'})` : ''}
               <br />
-              {O.quantidade} x {ot(O.preco_unitario)} = {ot(O.quantidade * O.preco_unitario)}
+              {item.quantidade} x {formatCurrency(item.preco_unitario)} ={' '}
+              {formatCurrency(item.quantidade * item.preco_unitario)}
             </p>
           ))}
           <p>--------------------------------</p>
-          <p>Subtotal: {ot(ge.subtotal)}</p>
-          {ge.desconto > 0 && <p>Desconto: -{ot(ge.desconto)}</p>}
-          {Number(ge.frete) > 0 && <p>Frete: +{ot(ge.frete)}</p>}
+          <p>Subtotal: {formatCurrency(completedSale.subtotal)}</p>
+          {completedSale.desconto > 0 && <p>Desconto: -{formatCurrency(completedSale.desconto)}</p>}
+          {Number(completedSale.frete) > 0 && <p>Frete: +{formatCurrency(completedSale.frete)}</p>}
           <p
             style={{
               fontSize: 18,
               fontWeight: 700,
             }}
           >
-            TOTAL: {ot(ge.total)}
+            TOTAL: {formatCurrency(completedSale.total)}
           </p>
           <p>
-            Pagamento: {Te ? Te.paymentMethod : ''}
-            {Te && /crédito|credito/i.test(Te.paymentMethod || '') && Number(ge.parcelas) > 1
-              ? ` (${ge.parcelas}x)`
+            Pagamento: {salePaymentInfo ? salePaymentInfo.paymentMethod : ''}
+            {salePaymentInfo &&
+            /crédito|credito/i.test(salePaymentInfo.paymentMethod || '') &&
+            Number(completedSale.parcelas) > 1
+              ? ` (${completedSale.parcelas}x)`
               : ''}
           </p>
-          {Te && Te.cashGiven !== null && <p>Recebido: {ot(Te.cashGiven)}</p>}
-          {Te && Te.troco !== null && <p>Troco: {ot(Te.troco)}</p>}
-          {Te && /pix/i.test(Te.paymentMethod || '') && Ke.pix_chave && (
+          {salePaymentInfo && salePaymentInfo.cashGiven !== null && (
+            <p>Recebido: {formatCurrency(salePaymentInfo.cashGiven)}</p>
+          )}
+          {salePaymentInfo && salePaymentInfo.troco !== null && (
+            <p>Troco: {formatCurrency(salePaymentInfo.troco)}</p>
+          )}
+          {salePaymentInfo && /pix/i.test(salePaymentInfo.paymentMethod || '') && config.pix_chave && (
             <>
               <p>--------------------------------</p>
               <p
@@ -873,11 +1169,11 @@ ${Vt}`,
                 }}
               >
                 {buildPixPayload({
-                  chave: Ke.pix_chave,
-                  nome: Ke.pix_nome || Ke.empresa_nome || 'PDV',
-                  cidade: Ke.pix_cidade || 'BRASIL',
-                  valor: ge.total,
-                  txid: `VENDA${ge.id}`,
+                  chave: config.pix_chave,
+                  nome: config.pix_nome || config.empresa_nome || 'PDV',
+                  cidade: config.pix_cidade || 'BRASIL',
+                  valor: completedSale.total,
+                  txid: `VENDA${completedSale.id}`,
                 })}
               </p>
             </>
@@ -897,9 +1193,9 @@ ${Vt}`,
             padding: 10,
             borderRadius: 6,
             background:
-              Ae.status === 'authorized'
+              nfceEstado.status === 'authorized'
                 ? 'rgba(45, 164, 78, 0.15)'
-                : Ae.status === 'rejected' || Ae.status === 'error'
+                : nfceEstado.status === 'rejected' || nfceEstado.status === 'error'
                   ? 'rgba(229, 115, 115, 0.15)'
                   : 'var(--bg-main)',
             fontSize: 13,
@@ -907,7 +1203,7 @@ ${Vt}`,
             border: '1px solid var(--border)',
           }}
         >
-          {Ae.status === 'idle' && (
+          {nfceEstado.status === 'idle' && (
             <div
               style={{
                 display: 'flex',
@@ -929,14 +1225,14 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 12,
                 }}
-                onClick={() => dr(ge.id)}
+                onClick={() => emitirNfceVenda(completedSale.id)}
               >
                 Emitir NFC-e
               </button>
             </div>
           )}
-          {Ae.status === 'emitting' && <span>Emitindo NFC-e... aguarde a autorização SEFAZ.</span>}
-          {Ae.status === 'authorized' && Ae.nota && (
+          {nfceEstado.status === 'emitting' && <span>Emitindo NFC-e... aguarde a autorização SEFAZ.</span>}
+          {nfceEstado.status === 'authorized' && nfceEstado.nota && (
             <div
               style={{
                 display: 'flex',
@@ -947,10 +1243,10 @@ ${Vt}`,
             >
               <span>
                 <strong>
-                  NFC-e #{Ae.nota.numero}/{Ae.nota.serie} autorizada
+                  NFC-e #{nfceEstado.nota.numero}/{nfceEstado.nota.serie} autorizada
                 </strong>
               </span>
-              {Ae.nota.url_danfce && (
+              {nfceEstado.nota.url_danfce && (
                 <button
                   className="btn-secondary"
                   style={{
@@ -958,11 +1254,10 @@ ${Vt}`,
                     fontSize: 12,
                   }}
                   onClick={() => {
-                    var O;
-                    return ((O = window.electron) == null ? undefined : O.openDanfce)?.call(
-                      O,
-                      Ae.nota.url_danfce,
-                    );
+                    var electronApi;
+                    return (
+                      (electronApi = window.electron) == null ? undefined : electronApi.openDanfce
+                    )?.call(electronApi, nfceEstado.nota.url_danfce);
                   }}
                 >
                   Ver DANFCE
@@ -970,13 +1265,13 @@ ${Vt}`,
               )}
             </div>
           )}
-          {Ae.status === 'processing' && (
+          {nfceEstado.status === 'processing' && (
             <span>NFC-e em processamento na SEFAZ. Veja em Vendas para sincronizar.</span>
           )}
-          {(Ae.status === 'rejected' || Ae.status === 'error') && (
+          {(nfceEstado.status === 'rejected' || nfceEstado.status === 'error') && (
             <div>
               <div>
-                <strong>Falha na emissão:</strong> {Ae.error}
+                <strong>Falha na emissão:</strong> {nfceEstado.error}
               </div>
               <button
                 className="btn-secondary"
@@ -985,7 +1280,7 @@ ${Vt}`,
                   fontSize: 12,
                   marginTop: 6,
                 }}
-                onClick={() => dr(ge.id)}
+                onClick={() => emitirNfceVenda(completedSale.id)}
               >
                 Tentar novamente
               </button>
@@ -1001,7 +1296,7 @@ ${Vt}`,
         >
           <button
             className="btn-secondary"
-            onClick={Fn}
+            onClick={handlePrint}
             style={{
               flex: 1,
             }}
@@ -1010,19 +1305,7 @@ ${Vt}`,
           </button>
           <button
             className="btn-primary"
-            onClick={() => {
-              Oe(false);
-              ke(null);
-              q(null);
-              E(null);
-              z(null);
-              $e({
-                status: 'idle',
-                nota: null,
-                error: null,
-              });
-              Q(false);
-            }}
+            onClick={fecharRecibo}
             style={{
               flex: 1,
             }}
@@ -1031,11 +1314,11 @@ ${Vt}`,
           </button>
         </div>
       </div>
-      {qe && (
+      {mostrarModalNfce && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(O) => O.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 380,
             }}
@@ -1067,7 +1350,7 @@ ${Vt}`,
                 style={{
                   flex: 1,
                 }}
-                onClick={() => Q(false)}
+                onClick={() => setMostrarModalNfce(false)}
               >
                 Não, pular
               </button>
@@ -1077,8 +1360,8 @@ ${Vt}`,
                   flex: 1,
                 }}
                 onClick={() => {
-                  Q(false);
-                  dr(ge.id);
+                  setMostrarModalNfce(false);
+                  emitirNfceVenda(completedSale.id);
                 }}
               >
                 Sim, emitir
@@ -1123,7 +1406,7 @@ ${Vt}`,
                 justifyContent: 'center',
                 gap: 8,
               }}
-              onClick={() => qo(true)}
+              onClick={() => setShowProductModal(true)}
             >
               <span
                 style={{
@@ -1135,7 +1418,7 @@ ${Vt}`,
               Buscar Produto
             </button>
             <button
-              onClick={() => Dn(true)}
+              onClick={() => setBarcodeMode(true)}
               title="Buscar por código de barras"
               style={{
                 padding: '8px 16px',
@@ -1171,7 +1454,24 @@ ${Vt}`,
                   color: 'var(--text-secondary)',
                 }}
               >
-                Cliente: {$ ? $.nome : 'Não selecionado'}
+                Cliente: {selectedClient ? selectedClient.nome : 'Não selecionado'}
+                {fiadoDoCliente && (
+                  <span
+                    title="Saldo de fiado em aberto deste cliente"
+                    style={{
+                      marginLeft: 8,
+                      padding: '2px 8px',
+                      borderRadius: 10,
+                      fontSize: 12,
+                      fontWeight: 600,
+                      color: 'white',
+                      background: fiadoDoCliente.qtd_vencidas > 0 ? 'var(--danger)' : 'var(--warning)',
+                    }}
+                  >
+                    Fiado em aberto: {formatCurrency(fiadoDoCliente.total_aberto)}
+                    {fiadoDoCliente.qtd_vencidas > 0 ? ` · ${formatCurrency(fiadoDoCliente.total_vencido)} vencido` : ''}
+                  </span>
+                )}
               </span>
               <div
                 style={{
@@ -1179,10 +1479,10 @@ ${Vt}`,
                   gap: 8,
                 }}
               >
-                {$ && (
+                {selectedClient && (
                   <button
                     className="btn-secondary"
-                    onClick={() => ee(null)}
+                    onClick={() => setSelectedClient(null)}
                     style={{
                       padding: '4px 8px',
                       fontSize: 12,
@@ -1194,9 +1494,9 @@ ${Vt}`,
                 <button
                   className="btn-secondary"
                   onClick={() => {
-                    Ge('');
-                    N(false);
-                    de(true);
+                    setClienteSearch('');
+                    setShowNewClient(false);
+                    setShowClientSelect(true);
                   }}
                   style={{
                     padding: '4px 8px',
@@ -1208,8 +1508,8 @@ ${Vt}`,
                 <button
                   className="btn-success"
                   onClick={() => {
-                    de(false);
-                    N(true);
+                    setShowClientSelect(false);
+                    setShowNewClient(true);
                   }}
                   style={{
                     padding: '4px 8px',
@@ -1240,7 +1540,7 @@ ${Vt}`,
                   color: 'var(--text-secondary)',
                 }}
               >
-                Vendedor: {J ? J.nome : 'Não selecionado'}
+                Vendedor: {selectedVendedor ? selectedVendedor.nome : 'Não selecionado'}
               </span>
               <div
                 style={{
@@ -1248,10 +1548,10 @@ ${Vt}`,
                   gap: 8,
                 }}
               >
-                {J && (
+                {selectedVendedor && (
                   <button
                     className="btn-secondary"
-                    onClick={() => z(null)}
+                    onClick={() => setSelectedVendedor(null)}
                     style={{
                       padding: '4px 8px',
                       fontSize: 12,
@@ -1263,8 +1563,8 @@ ${Vt}`,
                 <button
                   className="btn-secondary"
                   onClick={() => {
-                    Qe('');
-                    G(true);
+                    setVendedorSearch('');
+                    setShowVendedorSelect(true);
                   }}
                   style={{
                     padding: '4px 8px',
@@ -1291,7 +1591,7 @@ ${Vt}`,
                 margin: 0,
               }}
             >
-              Carrinho ({k.length} itens)
+              Carrinho ({cart.length} itens)
             </h3>
             <div
               style={{
@@ -1305,10 +1605,10 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 12,
                 }}
-                disabled={k.length === 0}
-                title={k.length === 0 ? 'Carrinho vazio' : 'Segurar venda'}
+                disabled={cart.length === 0}
+                title={cart.length === 0 ? 'Carrinho vazio' : 'Segurar venda'}
                 onClick={() =>
-                  Qn({
+                  setHoldLabelPrompt({
                     label: '',
                   })
                 }
@@ -1322,10 +1622,10 @@ ${Vt}`,
                   fontSize: 12,
                   position: 'relative',
                 }}
-                onClick={() => Gn(true)}
+                onClick={() => setShowHoldList(true)}
               >
                 Em Espera
-                {Qt.length > 0 && (
+                {heldSales.length > 0 && (
                   <span
                     style={{
                       marginLeft: 4,
@@ -1335,13 +1635,13 @@ ${Vt}`,
                       fontSize: 10,
                     }}
                   >
-                    {Qt.length}
+                    {heldSales.length}
                   </span>
                 )}
               </button>
             </div>
           </div>
-          {k.length === 0 ? (
+          {cart.length === 0 ? (
             <p
               style={{
                 color: 'var(--text-secondary)',
@@ -1360,9 +1660,9 @@ ${Vt}`,
                   marginBottom: 12,
                 }}
               >
-                {k.map((O) => (
+                {cart.map((item) => (
                   <div
-                    key={O.estoque_id}
+                    key={item.estoque_id}
                     style={{
                       padding: '8px 0',
                       borderBottom: '1px solid var(--border)',
@@ -1380,7 +1680,7 @@ ${Vt}`,
                             fontSize: 13,
                           }}
                         >
-                          {O.produto_nome}
+                          {item.produto_nome}
                         </strong>
                         <div
                           style={{
@@ -1388,9 +1688,9 @@ ${Vt}`,
                             color: 'var(--text-secondary)',
                           }}
                         >
-                          {O.tamanho} / {O.cor}
+                          {item.tamanho} / {item.cor}
                         </div>
-                        {O.promo_aplicada && (
+                        {item.promo_aplicada && (
                           <div
                             style={{
                               fontSize: 10,
@@ -1398,8 +1698,8 @@ ${Vt}`,
                               fontWeight: 600,
                             }}
                           >
-                            Promo: {O.promo_aplicada}
-                            {O.preco_original && O.preco_original !== O.preco_unitario && (
+                            Promo: {item.promo_aplicada}
+                            {item.preco_original && item.preco_original !== item.preco_unitario && (
                               <span
                                 style={{
                                   marginLeft: 4,
@@ -1408,7 +1708,7 @@ ${Vt}`,
                                   fontWeight: 400,
                                 }}
                               >
-                                {ot(O.preco_original)}
+                                {formatCurrency(item.preco_original)}
                               </span>
                             )}
                           </div>
@@ -1420,7 +1720,7 @@ ${Vt}`,
                           padding: '2px 6px',
                           fontSize: 11,
                         }}
-                        onClick={() => cr(O.estoque_id)}
+                        onClick={() => removeFromCart(item.estoque_id)}
                       >
                         ×
                       </button>
@@ -1438,7 +1738,7 @@ ${Vt}`,
                         style={{
                           padding: '2px 8px',
                         }}
-                        onClick={() => Lr(O.estoque_id, O.quantidade - 1)}
+                        onClick={() => updateCartQty(item.estoque_id, item.quantidade - 1)}
                       >
                         -
                       </button>
@@ -1449,16 +1749,27 @@ ${Vt}`,
                           fontSize: 14,
                         }}
                       >
-                        {O.quantidade}
+                        {item.quantidade}
                       </span>
                       <button
                         className="btn-secondary"
                         style={{
                           padding: '2px 8px',
                         }}
-                        onClick={() => Lr(O.estoque_id, O.quantidade + 1)}
+                        onClick={() => updateCartQty(item.estoque_id, item.quantidade + 1)}
                       >
                         +
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        title="Desconto neste item"
+                        style={{
+                          padding: '2px 8px',
+                          fontSize: 11,
+                        }}
+                        onClick={() => definirDescontoItem(item)}
+                      >
+                        {item.desconto_item > 0 ? `-${formatCurrency(item.desconto_item)}/un` : '% desc.'}
                       </button>
                       <span
                         style={{
@@ -1467,7 +1778,7 @@ ${Vt}`,
                           fontSize: 14,
                         }}
                       >
-                        {ot(O.preco_unitario * O.quantidade)}
+                        {formatCurrency((item.preco_unitario - (item.desconto_item || 0)) * item.quantidade)}
                       </span>
                     </div>
                   </div>
@@ -1487,9 +1798,9 @@ ${Vt}`,
                   }}
                 >
                   <span>Subtotal:</span>
-                  <span>{ot(ft)}</span>
+                  <span>{formatCurrency(subtotal)}</span>
                 </div>
-                {Wa > 0 && (
+                {descontoPromocao > 0 && (
                   <div
                     style={{
                       display: 'flex',
@@ -1499,7 +1810,7 @@ ${Vt}`,
                     }}
                   >
                     <span>Promoção:</span>
-                    <span>-{ot(Wa)}</span>
+                    <span>-{formatCurrency(descontoPromocao)}</span>
                   </div>
                 )}
                 <div
@@ -1520,17 +1831,18 @@ ${Vt}`,
                     Desconto 1:
                   </span>
                   <select
-                    value={B}
-                    onChange={(O) => {
-                      const U = O.target.value;
-                      if ((we(U), U === 'avista' || U === 'interna')) je('');
-                      else if (_e) {
-                        const le = Number(_e);
-                        if (U === 'percentual' && le > 100) {
-                          je('100');
+                    value={descontoGlobalTipo}
+                    onChange={(evt) => {
+                      const novoTipo = evt.target.value;
+                      if ((setDescontoGlobalTipo(novoTipo), novoTipo === 'avista' || novoTipo === 'interna'))
+                        setDescontoGlobal('');
+                      else if (descontoGlobal) {
+                        const valorAtual = Number(descontoGlobal);
+                        if (novoTipo === 'percentual' && valorAtual > 100) {
+                          setDescontoGlobal('100');
                         } else {
-                          if (U === 'fixo' && le > ft) {
-                            je(String(ft));
+                          if (novoTipo === 'fixo' && valorAtual > subtotal) {
+                            setDescontoGlobal(String(subtotal));
                           }
                         }
                       }
@@ -1546,13 +1858,19 @@ ${Vt}`,
                     <option value="avista">À Vista</option>
                     <option value="interna">Compra Interna</option>
                   </select>
-                  {Ha ? (
+                  {usaPrecoEspecial ? (
                     <input
                       type="text"
                       disabled
-                      value={(B === 'interna' ? ha : Ir) > 0 ? ot(B === 'interna' ? ha : Ir) : 'Auto'}
+                      value={
+                        (descontoGlobalTipo === 'interna' ? descontoInterna : descontoAvista) > 0
+                          ? formatCurrency(
+                              descontoGlobalTipo === 'interna' ? descontoInterna : descontoAvista,
+                            )
+                          : 'Auto'
+                      }
                       title={
-                        B === 'interna'
+                        descontoGlobalTipo === 'interna'
                           ? 'Compra interna: desconto até o preço de custo de cada produto'
                           : 'Desconto calculado pelo preço à vista de cada produto'
                       }
@@ -1568,22 +1886,22 @@ ${Vt}`,
                       type="number"
                       step="0.01"
                       min="0"
-                      value={_e}
-                      onChange={(O) => {
-                        const U = O.target.value;
-                        if (U === '' || Number(U) < 0) {
-                          je('');
+                      value={descontoGlobal}
+                      onChange={(evt) => {
+                        const valor = evt.target.value;
+                        if (valor === '' || Number(valor) < 0) {
+                          setDescontoGlobal('');
                           return;
                         }
-                        if (B === 'percentual' && Number(U) > 100) {
-                          je('100');
+                        if (descontoGlobalTipo === 'percentual' && Number(valor) > 100) {
+                          setDescontoGlobal('100');
                           return;
                         }
-                        if (B === 'fixo' && Number(U) > ft) {
-                          je(String(ft));
+                        if (descontoGlobalTipo === 'fixo' && Number(valor) > subtotal) {
+                          setDescontoGlobal(String(subtotal));
                           return;
                         }
-                        je(U);
+                        setDescontoGlobal(valor);
                       }}
                       placeholder="0"
                       style={{
@@ -1600,7 +1918,7 @@ ${Vt}`,
                     gap: 6,
                     marginBottom: 8,
                     alignItems: 'center',
-                    opacity: Sn ? 0.5 : 1,
+                    opacity: vendaInterna ? 0.5 : 1,
                   }}
                 >
                   <span
@@ -1613,17 +1931,17 @@ ${Vt}`,
                     Desconto 2:
                   </span>
                   <select
-                    value={dt}
-                    disabled={Sn}
-                    onChange={(O) => {
-                      const U = O.target.value;
-                      if ((At(U), Fe)) {
-                        const le = Number(Fe);
-                        if (U === 'percentual' && le > 100) {
-                          Ze('100');
+                    value={descontoGlobalTipo2}
+                    disabled={vendaInterna}
+                    onChange={(evt) => {
+                      const novoTipo = evt.target.value;
+                      if ((setDescontoGlobalTipo2(novoTipo), descontoGlobal2)) {
+                        const valorAtual = Number(descontoGlobal2);
+                        if (novoTipo === 'percentual' && valorAtual > 100) {
+                          setDescontoGlobal2('100');
                         } else {
-                          if (U === 'fixo' && le > ft) {
-                            Ze(String(ft));
+                          if (novoTipo === 'fixo' && valorAtual > subtotal) {
+                            setDescontoGlobal2(String(subtotal));
                           }
                         }
                       }
@@ -1641,25 +1959,25 @@ ${Vt}`,
                     type="number"
                     step="0.01"
                     min="0"
-                    value={Fe}
-                    disabled={Sn}
-                    onChange={(O) => {
-                      const U = O.target.value;
-                      if (U === '' || Number(U) < 0) {
-                        Ze('');
+                    value={descontoGlobal2}
+                    disabled={vendaInterna}
+                    onChange={(evt) => {
+                      const valor = evt.target.value;
+                      if (valor === '' || Number(valor) < 0) {
+                        setDescontoGlobal2('');
                         return;
                       }
-                      if (dt === 'percentual' && Number(U) > 100) {
-                        Ze('100');
+                      if (descontoGlobalTipo2 === 'percentual' && Number(valor) > 100) {
+                        setDescontoGlobal2('100');
                         return;
                       }
-                      if (dt === 'fixo' && Number(U) > ft) {
-                        Ze(String(ft));
+                      if (descontoGlobalTipo2 === 'fixo' && Number(valor) > subtotal) {
+                        setDescontoGlobal2(String(subtotal));
                         return;
                       }
-                      Ze(U);
+                      setDescontoGlobal2(valor);
                     }}
-                    placeholder={Sn ? '—' : '0'}
+                    placeholder={vendaInterna ? '—' : '0'}
                     style={{
                       fontSize: 13,
                       padding: '4px 6px',
@@ -1667,7 +1985,7 @@ ${Vt}`,
                     }}
                   />
                 </div>
-                {Ue > 0 && (
+                {descontos > 0 && (
                   <div
                     style={{
                       display: 'flex',
@@ -1677,7 +1995,7 @@ ${Vt}`,
                     }}
                   >
                     <span>Total Descontos:</span>
-                    <span>-{ot(Ue)}</span>
+                    <span>-{formatCurrency(descontos)}</span>
                   </div>
                 )}
                 <div
@@ -1690,7 +2008,7 @@ ${Vt}`,
                   }}
                 >
                   <span>TOTAL:</span>
-                  <span>{ot(Bn)}</span>
+                  <span>{formatCurrency(total)}</span>
                 </div>
               </div>
             </>
@@ -1709,30 +2027,30 @@ ${Vt}`,
                 padding: 14,
                 fontSize: 16,
               }}
-              disabled={k.length === 0}
+              disabled={cart.length === 0}
               onClick={() => {
-                if (!$ || !J) {
+                if (!selectedClient || !selectedVendedor) {
                   showAlert('Selecione o cliente e o vendedor antes de finalizar');
                   return;
                 }
-                L(true);
+                setShowCheckout(true);
               }}
             >
               Finalizar Venda (F2)
             </button>
-            {k.length > 0 && (
-              <button className="btn-danger" onClick={Va}>
+            {cart.length > 0 && (
+              <button className="btn-danger" onClick={confirmCancel}>
                 Cancelar (F4)
               </button>
             )}
           </div>
         </div>
       </div>
-      {Yn && (
+      {showProductModal && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(O) => O.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 620,
               width: '95vw',
@@ -1762,23 +2080,23 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 13,
                 }}
-                onClick={ua}
+                onClick={closeProductModal}
               >
                 Fechar
               </button>
             </div>
             <input
-              ref={on}
+              ref={productModalInputRef}
               placeholder="Nome ou código de barras..."
-              value={v}
-              onChange={qs}
+              value={searchTerm}
+              onChange={handleSearchChange}
               style={{
                 fontSize: 16,
                 padding: 12,
                 marginBottom: 10,
               }}
             />
-            {Vo.length > 0 && (
+            {categoriasFiltro.length > 0 && (
               <div
                 style={{
                   display: 'flex',
@@ -1790,53 +2108,53 @@ ${Vt}`,
                 <button
                   type="button"
                   onClick={() => {
-                    da(null);
-                    lr(true);
+                    setCategoryFilter(null);
+                    setManualSearch(true);
                   }}
                   style={{
                     padding: '4px 12px',
                     fontSize: 12,
                     borderRadius: 14,
                     cursor: 'pointer',
-                    background: $t ? 'var(--bg-card)' : 'var(--accent)',
-                    color: $t ? 'var(--text-primary)' : 'var(--btn-text)',
+                    background: categoryFilter ? 'var(--bg-card)' : 'var(--accent)',
+                    color: categoryFilter ? 'var(--text-primary)' : 'var(--btn-text)',
                     border: '1px solid var(--border)',
                   }}
                 >
                   Todos
                 </button>
-                {Vo.map((O) => (
+                {categoriasFiltro.map((categoria) => (
                   <button
-                    key={O.id}
+                    key={categoria.id}
                     type="button"
                     onClick={() => {
-                      da(O.id === $t ? null : O.id);
-                      lr(true);
+                      setCategoryFilter(categoria.id === categoryFilter ? null : categoria.id);
+                      setManualSearch(true);
                     }}
                     style={{
                       padding: '4px 12px',
                       fontSize: 12,
                       borderRadius: 14,
                       cursor: 'pointer',
-                      background: $t === O.id ? 'var(--accent)' : 'var(--bg-card)',
-                      color: $t === O.id ? 'var(--btn-text)' : 'var(--text-primary)',
+                      background: categoryFilter === categoria.id ? 'var(--accent)' : 'var(--bg-card)',
+                      color: categoryFilter === categoria.id ? 'var(--btn-text)' : 'var(--text-primary)',
                       border: '1px solid var(--border)',
                     }}
                   >
-                    {O.nome}
+                    {categoria.nome}
                   </button>
                 ))}
               </div>
             )}
-            {!v &&
-              !$t &&
+            {!searchTerm &&
+              !categoryFilter &&
               (() => {
                 try {
-                  const U = JSON.parse(localStorage.getItem('pdv_recent_products') || '[]')
-                    .map((le) => h.find((ve) => ve.id === le))
-                    .filter(Boolean)
+                  const recentes = JSON.parse(localStorage.getItem('pdv_recent_products') || '[]')
+                    .map((recenteId) => produtos.find((produto) => produto.id === recenteId))
+                    .filter((produto) => produto && idsComEstoque.has(produto.id))
                     .slice(0, 8);
-                  return U.length === 0 ? null : (
+                  return recentes.length === 0 ? null : (
                     <div
                       style={{
                         marginBottom: 10,
@@ -1858,29 +2176,31 @@ ${Vt}`,
                           flexWrap: 'wrap',
                         }}
                       >
-                        {U.map((le) => {
-                          const ve = p.some((We) => We.produto_id === le.id && We.quantidade > 0);
+                        {recentes.map((produto) => {
+                          const temEstoque = estoque.some(
+                            (item) => item.produto_id === produto.id && item.quantidade > 0,
+                          );
                           return (
                             <button
-                              key={le.id}
+                              key={produto.id}
                               type="button"
-                              disabled={!ve}
+                              disabled={!temEstoque}
                               onClick={() => {
-                                fa(le);
-                                ua();
+                                addToCart(produto);
+                                closeProductModal();
                               }}
                               style={{
                                 padding: '4px 10px',
                                 fontSize: 12,
                                 borderRadius: 12,
-                                cursor: ve ? 'pointer' : 'not-allowed',
-                                opacity: ve ? 1 : 0.4,
+                                cursor: temEstoque ? 'pointer' : 'not-allowed',
+                                opacity: temEstoque ? 1 : 0.4,
                                 background: 'var(--bg-card)',
                                 color: 'var(--text-primary)',
                                 border: '1px solid var(--border)',
                               }}
                             >
-                              {le.nome}
+                              {produto.nome}
                             </button>
                           );
                         })}
@@ -1899,22 +2219,22 @@ ${Vt}`,
                 border: '1px solid var(--border)',
               }}
             >
-              {(v ? _ : $t ? h.filter((O) => O.categoria_id === $t) : h).map((O) => {
-                const U = p.filter((ve) => ve.produto_id === O.id && ve.quantidade > 0);
-                const le = U.length > 0;
+              {produtosModal.slice(0, LIMITE_LISTA_PRODUTOS).map((produto) => {
+                const estoquesDisponiveis = estoquePorProduto.get(produto.id) || [];
+                const temEstoque = estoquesDisponiveis.length > 0;
                 return (
                   <div
-                    key={O.id}
+                    key={produto.id}
                     onClick={() => {
-                      if (le) {
-                        fa(O);
-                        ua();
+                      if (temEstoque) {
+                        addToCart(produto);
+                        closeProductModal();
                       }
                     }}
                     style={{
                       padding: '12px 14px',
-                      cursor: le ? 'pointer' : 'not-allowed',
-                      opacity: le ? 1 : 0.45,
+                      cursor: temEstoque ? 'pointer' : 'not-allowed',
+                      opacity: temEstoque ? 1 : 0.45,
                       borderBottom: '1px solid var(--border)',
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -1922,13 +2242,13 @@ ${Vt}`,
                       background: 'transparent',
                       transition: 'background 0.15s',
                     }}
-                    onMouseEnter={(ve) => {
-                      if (le) {
-                        ve.currentTarget.style.background = 'var(--accent)22';
+                    onMouseEnter={(evt) => {
+                      if (temEstoque) {
+                        evt.currentTarget.style.background = 'var(--accent)22';
                       }
                     }}
-                    onMouseLeave={(ve) => {
-                      ve.currentTarget.style.background = 'transparent';
+                    onMouseLeave={(evt) => {
+                      evt.currentTarget.style.background = 'transparent';
                     }}
                   >
                     <div>
@@ -1937,9 +2257,9 @@ ${Vt}`,
                           fontSize: 14,
                         }}
                       >
-                        {O.nome}
+                        {produto.nome}
                       </strong>
-                      {O.categoria_nome && (
+                      {produto.categoria_nome && (
                         <span
                           style={{
                             marginLeft: 8,
@@ -1947,10 +2267,10 @@ ${Vt}`,
                             color: 'var(--text-secondary)',
                           }}
                         >
-                          {O.categoria_nome}
+                          {produto.categoria_nome}
                         </span>
                       )}
-                      {le && (
+                      {temEstoque && (
                         <div
                           style={{
                             fontSize: 11,
@@ -1958,7 +2278,9 @@ ${Vt}`,
                             marginTop: 2,
                           }}
                         >
-                          {U.map((ve) => `${ve.tamanho}/${ve.cor} (${ve.quantidade})`).join(' · ')}
+                          {estoquesDisponiveis
+                            .map((item) => `${item.tamanho}/${item.cor} (${item.quantidade})`)
+                            .join(' · ')}
                         </div>
                       )}
                     </div>
@@ -1976,21 +2298,34 @@ ${Vt}`,
                           fontSize: 15,
                         }}
                       >
-                        {ot(O.preco_venda)}
+                        {formatCurrency(produto.preco_venda)}
                       </div>
                       <div
                         style={{
                           fontSize: 11,
-                          color: le ? 'var(--success)' : 'var(--danger)',
+                          color: temEstoque ? 'var(--success)' : 'var(--danger)',
                         }}
                       >
-                        {le ? 'Em estoque' : 'Sem estoque'}
+                        {temEstoque ? 'Em estoque' : 'Sem estoque'}
                       </div>
                     </div>
                   </div>
                 );
               })}
-              {(v ? _ : h).length === 0 && (
+              {produtosModal.length > LIMITE_LISTA_PRODUTOS && (
+                <p
+                  style={{
+                    textAlign: 'center',
+                    padding: 12,
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Mostrando {LIMITE_LISTA_PRODUTOS} de {produtosModal.length} produtos — digite ou escolha uma
+                  categoria para refinar.
+                </p>
+              )}
+              {produtosModal.length === 0 && (
                 <p
                   style={{
                     textAlign: 'center',
@@ -2005,11 +2340,45 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {ae && (
+      {variacaoProduto && (
+        <div className="modal-overlay" style={{ zIndex: 350 }}>
+          <div className="modal" onClick={(evt) => evt.stopPropagation()} style={{ maxWidth: 460 }}>
+            <h3 style={{ marginBottom: 4 }}>{variacaoProduto.nome}</h3>
+            <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 12 }}>
+              Escolha o tamanho / cor
+            </p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 8 }}>
+              {(estoquePorProduto.get(variacaoProduto.id) || []).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="btn-secondary"
+                  style={{ padding: 12, textAlign: 'center' }}
+                  onClick={() => {
+                    const produto = variacaoProduto;
+                    setVariacaoProduto(null);
+                    addToCart(produto, item);
+                  }}
+                >
+                  <div style={{ fontSize: 16, fontWeight: 700 }}>{item.tamanho || '-'}</div>
+                  <div style={{ fontSize: 12 }}>{item.cor || '-'}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{item.quantidade} em estoque</div>
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 16 }}>
+              <button type="button" className="btn-secondary" onClick={() => setVariacaoProduto(null)}>
+                Cancelar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {showClientSelect && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(O) => O.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 480,
               width: '95vw',
@@ -2039,15 +2408,15 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 13,
                 }}
-                onClick={() => de(false)}
+                onClick={() => setShowClientSelect(false)}
               >
                 Fechar
               </button>
             </div>
             <input
               placeholder="Buscar cliente por nome ou CPF..."
-              value={Me}
-              onChange={(O) => Ge(O.target.value)}
+              value={clienteSearch}
+              onChange={(evt) => setClienteSearch(evt.target.value)}
               autoFocus
               style={{
                 marginBottom: 8,
@@ -2062,11 +2431,14 @@ ${Vt}`,
               }}
             >
               {(() => {
-                const O = normalize(Me);
-                const U = g.filter(
-                  (le) => !Me || normalize(le.nome).includes(O) || (le.cpf && le.cpf.includes(Me)),
+                const termo = normalize(clienteSearch);
+                const clientesFiltrados = clientes.filter(
+                  (cliente) =>
+                    !clienteSearch ||
+                    normalize(cliente.nome).includes(termo) ||
+                    (cliente.cpf && cliente.cpf.includes(clienteSearch)),
                 );
-                return U.length === 0 ? (
+                return clientesFiltrados.length === 0 ? (
                   <p
                     style={{
                       padding: 12,
@@ -2077,13 +2449,13 @@ ${Vt}`,
                     Nenhum cliente encontrado
                   </p>
                 ) : (
-                  U.map((le) => (
+                  clientesFiltrados.map((cliente) => (
                     <div
-                      key={le.id}
+                      key={cliente.id}
                       onClick={() => {
-                        ee(le);
-                        de(false);
-                        Ge('');
+                        setSelectedClient(cliente);
+                        setShowClientSelect(false);
+                        setClienteSearch('');
                       }}
                       style={{
                         padding: '10px 12px',
@@ -2091,15 +2463,15 @@ ${Vt}`,
                         borderBottom: '1px solid var(--border)',
                       }}
                     >
-                      {le.nome}{' '}
-                      {le.cpf && (
+                      {cliente.nome}{' '}
+                      {cliente.cpf && (
                         <span
                           style={{
                             fontSize: 12,
                             color: 'var(--text-secondary)',
                           }}
                         >
-                          - {le.cpf}
+                          - {cliente.cpf}
                         </span>
                       )}
                     </div>
@@ -2120,8 +2492,8 @@ ${Vt}`,
                   fontSize: 13,
                 }}
                 onClick={() => {
-                  de(false);
-                  N(true);
+                  setShowClientSelect(false);
+                  setShowNewClient(true);
                 }}
               >
                 + Novo Cliente
@@ -2130,11 +2502,11 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {Se && (
+      {showNewClient && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(O) => O.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 560,
               width: '95vw',
@@ -2163,20 +2535,20 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 13,
                 }}
-                onClick={() => N(false)}
+                onClick={() => setShowNewClient(false)}
               >
                 Fechar
               </button>
             </div>
-            <form onSubmit={Mn}>
+            <form onSubmit={handleCreateClient}>
               <div className="form-group">
                 <label>Nome *</label>
                 <input
-                  value={W.nome}
-                  onChange={(O) =>
-                    be({
-                      ...W,
-                      nome: O.target.value,
+                  value={newClientForm.nome}
+                  onChange={(evt) =>
+                    setNewClientForm({
+                      ...newClientForm,
+                      nome: evt.target.value,
                     })
                   }
                   autoFocus
@@ -2187,11 +2559,11 @@ ${Vt}`,
                 <div className="form-group">
                   <label>CPF</label>
                   <input
-                    value={W.cpf}
-                    onChange={(O) =>
-                      be({
-                        ...W,
-                        cpf: O.target.value,
+                    value={newClientForm.cpf}
+                    onChange={(evt) =>
+                      setNewClientForm({
+                        ...newClientForm,
+                        cpf: evt.target.value,
                       })
                     }
                   />
@@ -2199,11 +2571,11 @@ ${Vt}`,
                 <div className="form-group">
                   <label>Telefone</label>
                   <input
-                    value={W.telefone}
-                    onChange={(O) =>
-                      be({
-                        ...W,
-                        telefone: O.target.value,
+                    value={newClientForm.telefone}
+                    onChange={(evt) =>
+                      setNewClientForm({
+                        ...newClientForm,
+                        telefone: evt.target.value,
                       })
                     }
                   />
@@ -2214,11 +2586,11 @@ ${Vt}`,
                   <label>Email</label>
                   <input
                     type="email"
-                    value={W.email}
-                    onChange={(O) =>
-                      be({
-                        ...W,
-                        email: O.target.value,
+                    value={newClientForm.email}
+                    onChange={(evt) =>
+                      setNewClientForm({
+                        ...newClientForm,
+                        email: evt.target.value,
                       })
                     }
                   />
@@ -2226,11 +2598,11 @@ ${Vt}`,
                 <div className="form-group">
                   <label>Endereço</label>
                   <input
-                    value={W.endereco}
-                    onChange={(O) =>
-                      be({
-                        ...W,
-                        endereco: O.target.value,
+                    value={newClientForm.endereco}
+                    onChange={(evt) =>
+                      setNewClientForm({
+                        ...newClientForm,
+                        endereco: evt.target.value,
                       })
                     }
                   />
@@ -2244,7 +2616,7 @@ ${Vt}`,
                   justifyContent: 'flex-end',
                 }}
               >
-                <button type="button" className="btn-secondary" onClick={() => N(false)}>
+                <button type="button" className="btn-secondary" onClick={() => setShowNewClient(false)}>
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
@@ -2255,11 +2627,11 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {I && (
+      {showVendedorSelect && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(O) => O.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 480,
               width: '95vw',
@@ -2289,12 +2661,12 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 13,
                 }}
-                onClick={() => G(false)}
+                onClick={() => setShowVendedorSelect(false)}
               >
                 Fechar
               </button>
             </div>
-            {a.length === 0 ? (
+            {vendedores.length === 0 ? (
               <p
                 style={{
                   padding: 12,
@@ -2308,8 +2680,8 @@ ${Vt}`,
               <>
                 <input
                   placeholder="Buscar vendedor..."
-                  value={et}
-                  onChange={(O) => Qe(O.target.value)}
+                  value={vendedorSearch}
+                  onChange={(evt) => setVendedorSearch(evt.target.value)}
                   autoFocus
                   style={{
                     marginBottom: 8,
@@ -2324,19 +2696,28 @@ ${Vt}`,
                   }}
                 >
                   {(() => {
-                    const O = normalize(et);
-                    return a
-                      .filter((U) => !et || normalize(U.nome).includes(O) || normalize(U.login).includes(O))
-                      .map((U) => {
-                        const le =
-                          U.cargo === 'gerente' ? 'Gerente' : U.cargo === 'caixa' ? 'Caixa' : 'Vendedor';
+                    const termo = normalize(vendedorSearch);
+                    return vendedores
+                      .filter(
+                        (vendedor) =>
+                          !vendedorSearch ||
+                          normalize(vendedor.nome).includes(termo) ||
+                          normalize(vendedor.login).includes(termo),
+                      )
+                      .map((vendedor) => {
+                        const cargoLabel =
+                          vendedor.cargo === 'gerente'
+                            ? 'Gerente'
+                            : vendedor.cargo === 'caixa'
+                              ? 'Caixa'
+                              : 'Vendedor';
                         return (
                           <div
-                            key={U.id}
+                            key={vendedor.id}
                             onClick={() => {
-                              z(U);
-                              G(false);
-                              Qe('');
+                              setSelectedVendedor(vendedor);
+                              setShowVendedorSelect(false);
+                              setVendedorSearch('');
                             }}
                             style={{
                               padding: '10px 12px',
@@ -2348,14 +2729,14 @@ ${Vt}`,
                             }}
                           >
                             <span>
-                              {U.nome}{' '}
+                              {vendedor.nome}{' '}
                               <span
                                 style={{
                                   fontSize: 12,
                                   color: 'var(--text-secondary)',
                                 }}
                               >
-                                - {U.login}
+                                - {vendedor.login}
                               </span>
                             </span>
                             <span
@@ -2367,7 +2748,7 @@ ${Vt}`,
                                 borderRadius: 10,
                               }}
                             >
-                              {le}
+                              {cargoLabel}
                             </span>
                           </div>
                         );
@@ -2379,11 +2760,11 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {zt && (
+      {barcodeMode && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(O) => O.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 380,
               textAlign: 'center',
@@ -2411,15 +2792,16 @@ ${Vt}`,
                 marginBottom: 24,
               }}
             >
-              Aproxime o leitor de código de barras do produto
+              Aproxime o leitor de código de barras do produto. A janela continua aberta para as próximas
+              peças — Esc para terminar.
             </p>
-            <form onSubmit={$s}>
+            <form onSubmit={handleBarcodeSubmit}>
               <input
-                ref={De}
-                value={yt}
-                onChange={(O) => {
-                  nn(O.target.value);
-                  re('');
+                ref={barcodeInputRef}
+                value={barcodeInput}
+                onChange={(evt) => {
+                  setBarcodeInput(evt.target.value);
+                  setBarcodeError('');
                 }}
                 placeholder="Código de barras..."
                 autoComplete="off"
@@ -2430,7 +2812,7 @@ ${Vt}`,
                   marginBottom: 8,
                 }}
               />
-              {Mr && (
+              {barcodeError && (
                 <p
                   style={{
                     color: 'var(--danger)',
@@ -2438,7 +2820,19 @@ ${Vt}`,
                     marginBottom: 8,
                   }}
                 >
-                  {Mr}
+                  {barcodeError}
+                </p>
+              )}
+              {barcodeUltimo && (
+                <p
+                  style={{
+                    color: 'var(--success)',
+                    fontSize: 13,
+                    marginBottom: 8,
+                  }}
+                >
+                  ✓ Adicionado: {barcodeUltimo} · {cart.reduce((acc, item) => acc + item.quantidade, 0)} peça(s)
+                  no carrinho
                 </p>
               )}
               <div
@@ -2454,9 +2848,9 @@ ${Vt}`,
                   style={{
                     flex: 1,
                   }}
-                  onClick={la}
+                  onClick={closeBarcodeMode}
                 >
-                  Cancelar
+                  Concluir
                 </button>
                 <button
                   type="submit"
@@ -2472,9 +2866,9 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {ce && (
+      {showCheckout && (
         <div className="modal-overlay">
-          <div className="modal" onClick={(O) => O.stopPropagation()}>
+          <div className="modal" onClick={(evt) => evt.stopPropagation()}>
             <h2
               style={{
                 marginBottom: 20,
@@ -2503,9 +2897,9 @@ ${Vt}`,
                   color: 'var(--accent)',
                 }}
               >
-                {ot(Bn)}
+                {formatCurrency(total)}
               </p>
-              {$r > 0 && (
+              {freteValor > 0 && (
                 <p
                   style={{
                     fontSize: 12,
@@ -2513,7 +2907,8 @@ ${Vt}`,
                     marginTop: 4,
                   }}
                 >
-                  Mercadoria: {ot(Math.max(0, ft - Ue))} + Frete: {ot($r)}
+                  Mercadoria: {formatCurrency(Math.max(0, subtotal - descontos))} + Frete:{' '}
+                  {formatCurrency(freteValor)}
                 </p>
               )}
             </div>
@@ -2527,53 +2922,55 @@ ${Vt}`,
                   flexWrap: 'wrap',
                 }}
               >
-                {Hn.map((O) => {
-                  const U = O.nome.toLowerCase().includes('dinheiro');
-                  const le = {
+                {formasPagamento.map((forma) => {
+                  const ehDinheiro = forma.nome.toLowerCase().includes('dinheiro');
+                  const icones = {
                     Dinheiro: '💵',
                     'Cartão Débito': '💳',
                     'Cartão Crédito': '💳',
                     PIX: '📱',
                   };
-                  const ve = {
+                  const rotulos = {
                     Dinheiro: 'Dinheiro',
                     'Cartão Débito': 'Débito',
                     'Cartão Crédito': 'Crédito',
                     PIX: 'PIX',
                   };
-                  const We = Object.keys(le).find((wt) => O.nome.includes(wt))
-                    ? le[Object.keys(le).find((wt) => O.nome.includes(wt))]
+                  const icone = Object.keys(icones).find((chave) => forma.nome.includes(chave))
+                    ? icones[Object.keys(icones).find((chave) => forma.nome.includes(chave))]
                     : '💰';
-                  const Je = te === O.nome;
+                  const selecionada = paymentMethod === forma.nome;
                   return (
                     <button
-                      key={O.id}
+                      key={forma.id}
                       type="button"
-                      onMouseDown={(wt) => {
-                        wt.preventDefault();
+                      onMouseDown={(evt) => {
+                        evt.preventDefault();
                       }}
-                      onClick={(wt) => {
-                        wt.preventDefault();
-                        wt.stopPropagation();
-                        oe(O.nome);
-                        if (!O.nome.toLowerCase().includes('crédito')) {
-                          gt(1);
+                      onClick={(evt) => {
+                        evt.preventDefault();
+                        evt.stopPropagation();
+                        setPaymentMethod(forma.nome);
+                        if (!forma.nome.toLowerCase().includes('crédito')) {
+                          setParcelas(1);
                         }
-                        fe(!!U);
+                        setCashFieldVisible(!!ehDinheiro);
                       }}
                       style={{
                         flex: '1 1 auto',
                         minWidth: 100,
                         padding: 12,
-                        background: Je ? 'var(--accent)' : 'var(--bg-card)',
-                        color: Je ? 'var(--btn-text)' : 'var(--text-primary)',
+                        background: selecionada ? 'var(--accent)' : 'var(--bg-card)',
+                        color: selecionada ? 'var(--btn-text)' : 'var(--text-primary)',
                         fontSize: 13,
-                        border: Je ? '2px solid var(--accent-hover)' : '2px solid transparent',
+                        border: selecionada ? '2px solid var(--accent-hover)' : '2px solid transparent',
                         borderRadius: 6,
                         cursor: 'pointer',
                       }}
                     >
-                      {We} {ve[Object.keys(ve).find((wt) => O.nome.includes(wt))] || O.nome}
+                      {icone}{' '}
+                      {rotulos[Object.keys(rotulos).find((chave) => forma.nome.includes(chave))] ||
+                        forma.nome}
                     </button>
                   );
                 })}
@@ -2602,8 +2999,8 @@ ${Vt}`,
                 min="0"
                 step="0.01"
                 inputMode="decimal"
-                value={Ct}
-                onChange={(O) => jt(O.target.value)}
+                value={frete}
+                onChange={(evt) => setFrete(evt.target.value)}
                 placeholder="0,00"
                 style={{
                   fontSize: 16,
@@ -2611,7 +3008,68 @@ ${Vt}`,
                 }}
               />
             </div>
-            {te.toLowerCase().includes('crédito') && (
+            {ehFiado && (
+              <div className="form-group">
+                <label>Vencimento do fiado</label>
+                <input
+                  type="date"
+                  value={vencimentoFiado}
+                  onChange={(evt) => setVencimentoFiado(evt.target.value)}
+                />
+                <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>
+                  Em branco: 30 dias.
+                  {fiadoDoCliente
+                    ? ` Este cliente já tem ${formatCurrency(fiadoDoCliente.total_aberto)} em aberto.`
+                    : ''}
+                </p>
+              </div>
+            )}
+            {paymentMethod && !ehFiado && (
+              <div className="form-group">
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={pagMisto}
+                    onChange={(evt) => setPagMisto(evt.target.checked)}
+                    style={{ width: 'auto', margin: 0 }}
+                  />
+                  Dividir em duas formas de pagamento
+                </label>
+                {pagMisto && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+                    <div style={{ flex: '1 1 140px' }}>
+                      <label style={{ fontSize: 12 }}>Valor em {paymentMethod}</label>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={valorParte1}
+                        onChange={(evt) => setValorParte1(evt.target.value)}
+                        placeholder="0,00"
+                      />
+                    </div>
+                    <div style={{ flex: '1 1 160px' }}>
+                      <label style={{ fontSize: 12 }}>Restante em</label>
+                      <select value={segundaForma} onChange={(evt) => setSegundaForma(evt.target.value)}>
+                        <option value="">Selecione...</option>
+                        {formasPagamento
+                          .filter((forma) => forma.nome !== paymentMethod && !/fiado|credi[aá]rio/i.test(forma.nome))
+                          .map((forma) => (
+                            <option key={forma.id} value={forma.nome}>
+                              {forma.nome}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <div style={{ flex: '1 1 100%', fontSize: 13, color: 'var(--text-secondary)' }}>
+                      {Number.isFinite(parte1) && parte1 > 0 && parte1 < total
+                        ? `${paymentMethod}: ${formatCurrency(parte1)} + ${segundaForma || 'segunda forma'}: ${formatCurrency(parte2)}`
+                        : `Informe um valor entre R$ 0,01 e ${formatCurrency(total)}`}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            {formaCredito && (
               <div
                 className="form-group"
                 style={{
@@ -2631,25 +3089,26 @@ ${Vt}`,
                     {
                       length: 12,
                     },
-                    (O, U) => U + 1,
-                  ).map((O) => (
+                    (vazio, idx) => idx + 1,
+                  ).map((parcela) => (
                     <button
-                      key={O}
+                      key={parcela}
                       type="button"
-                      onClick={() => gt(O)}
+                      onClick={() => setParcelas(parcela)}
                       style={{
                         padding: '8px 14px',
                         borderRadius: 6,
                         cursor: 'pointer',
                         fontSize: 13,
-                        background: me === O ? 'var(--accent)' : 'var(--bg-card)',
-                        color: me === O ? 'var(--btn-text)' : 'var(--text-primary)',
-                        border: me === O ? '2px solid var(--accent-hover)' : '2px solid transparent',
+                        background: parcelas === parcela ? 'var(--accent)' : 'var(--bg-card)',
+                        color: parcelas === parcela ? 'var(--btn-text)' : 'var(--text-primary)',
+                        border:
+                          parcelas === parcela ? '2px solid var(--accent-hover)' : '2px solid transparent',
                       }}
                     >
-                      {O}x{' '}
-                      {O > 1
-                        ? `= ${(Bn / O).toLocaleString('pt-BR', {
+                      {parcela}x{' '}
+                      {parcela > 1
+                        ? `= ${((Number.isFinite(valorNoCredito) ? valorNoCredito : total) / parcela).toLocaleString('pt-BR', {
                             style: 'currency',
                             currency: 'BRL',
                           })}`
@@ -2662,33 +3121,38 @@ ${Vt}`,
             <div
               className="form-group"
               style={{
-                display: X ? 'block' : 'none',
+                display: temDinheiro ? 'block' : 'none',
               }}
             >
-              <label>Valor Recebido</label>
+              <label>
+                Valor Recebido{mistoAtivo ? ` em dinheiro (parte: ${formatCurrency(valorEmDinheiro)})` : ''}
+              </label>
               <input
-                ref={ie}
+                ref={cashInputRef}
                 type="text"
                 autoComplete="off"
-                value={K}
-                onChange={(O) => V(O.target.value)}
+                value={cashGiven}
+                onChange={(evt) => setCashGiven(evt.target.value)}
                 placeholder="0.00"
                 style={{
                   fontSize: 20,
                   padding: 12,
                 }}
               />
-              {X && K && Number.isFinite(gn) && gn >= Bn && (
-                <p
-                  style={{
-                    marginTop: 8,
-                    fontSize: 18,
-                    color: 'var(--success)',
-                  }}
-                >
-                  Troco: {ot(Uo)}
-                </p>
-              )}
+              {temDinheiro &&
+                cashGiven &&
+                Number.isFinite(valorRecebidoNumero) &&
+                valorRecebidoNumero >= valorEmDinheiro && (
+                  <p
+                    style={{
+                      marginTop: 8,
+                      fontSize: 18,
+                      color: 'var(--success)',
+                    }}
+                  >
+                    Troco: {formatCurrency(troco)}
+                  </p>
+                )}
             </div>
             <div
               style={{
@@ -2703,7 +3167,7 @@ ${Vt}`,
                   flex: 1,
                   padding: 12,
                 }}
-                onClick={ca}
+                onClick={closeCheckout}
               >
                 Voltar
               </button>
@@ -2714,7 +3178,7 @@ ${Vt}`,
                   padding: 12,
                   fontSize: 18,
                 }}
-                onClick={qr}
+                onClick={() => finalizeSale()}
               >
                 Confirmar Pagamento
               </button>
@@ -2722,7 +3186,7 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {zn && (
+      {holdLabelPrompt && (
         <div
           style={{
             position: 'fixed',
@@ -2752,14 +3216,14 @@ ${Vt}`,
             <div className="form-group">
               <label>Identificação (opcional)</label>
               <input
-                value={zn.label}
+                value={holdLabelPrompt.label}
                 autoFocus
-                onChange={(O) =>
-                  Qn({
-                    label: O.target.value,
+                onChange={(evt) =>
+                  setHoldLabelPrompt({
+                    label: evt.target.value,
                   })
                 }
-                onKeyDown={(O) => O.key === 'Enter' && Lo(zn.label)}
+                onKeyDown={(evt) => evt.key === 'Enter' && holdSale(holdLabelPrompt.label)}
                 placeholder="Ex: João, mesa 2..."
               />
             </div>
@@ -2774,7 +3238,7 @@ ${Vt}`,
                 style={{
                   flex: 1,
                 }}
-                onClick={() => Qn(null)}
+                onClick={() => setHoldLabelPrompt(null)}
               >
                 Cancelar
               </button>
@@ -2783,7 +3247,7 @@ ${Vt}`,
                 style={{
                   flex: 1,
                 }}
-                onClick={() => Lo(zn.label)}
+                onClick={() => holdSale(holdLabelPrompt.label)}
               >
                 Segurar
               </button>
@@ -2791,7 +3255,7 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {sr && (
+      {showHoldList && (
         <div
           style={{
             position: 'fixed',
@@ -2826,7 +3290,7 @@ ${Vt}`,
                   margin: 0,
                 }}
               >
-                Vendas em Espera ({Qt.length})
+                Vendas em Espera ({heldSales.length})
               </h3>
               <button
                 className="btn-secondary"
@@ -2834,12 +3298,12 @@ ${Vt}`,
                   padding: '4px 10px',
                   fontSize: 12,
                 }}
-                onClick={() => Gn(false)}
+                onClick={() => setShowHoldList(false)}
               >
                 Fechar
               </button>
             </div>
-            {Qt.length === 0 ? (
+            {heldSales.length === 0 ? (
               <p
                 style={{
                   color: 'var(--text-secondary)',
@@ -2856,11 +3320,14 @@ ${Vt}`,
                   flex: 1,
                 }}
               >
-                {Qt.map((O) => {
-                  const U = (O.cart || []).reduce((le, ve) => le + ve.preco_unitario * ve.quantidade, 0);
+                {heldSales.map((vendaEspera) => {
+                  const totalEspera = (vendaEspera.cart || []).reduce(
+                    (acc, item) => acc + item.preco_unitario * item.quantidade,
+                    0,
+                  );
                   return (
                     <div
-                      key={O.id}
+                      key={vendaEspera.id}
                       style={{
                         padding: 10,
                         borderBottom: '1px solid var(--border)',
@@ -2870,16 +3337,16 @@ ${Vt}`,
                       }}
                     >
                       <div>
-                        <strong>{O.label}</strong>
+                        <strong>{vendaEspera.label}</strong>
                         <div
                           style={{
                             fontSize: 11,
                             color: 'var(--text-secondary)',
                           }}
                         >
-                          {new Date(O.savedAt).toLocaleString('pt-BR')} | {(O.cart || []).length} itens |{' '}
-                          {ot(U)}
-                          {O.cliente ? ` | ${O.cliente.nome}` : ''}
+                          {new Date(vendaEspera.savedAt).toLocaleString('pt-BR')} |{' '}
+                          {(vendaEspera.cart || []).length} itens | {formatCurrency(totalEspera)}
+                          {vendaEspera.cliente ? ` | ${vendaEspera.cliente.nome}` : ''}
                         </div>
                       </div>
                       <div
@@ -2894,7 +3361,7 @@ ${Vt}`,
                             padding: '4px 10px',
                             fontSize: 12,
                           }}
-                          onClick={() => Fs(O)}
+                          onClick={() => resumeHold(vendaEspera)}
                         >
                           Retomar
                         </button>
@@ -2904,7 +3371,7 @@ ${Vt}`,
                             padding: '4px 8px',
                             fontSize: 12,
                           }}
-                          onClick={() => Xn(O.id)}
+                          onClick={() => removeHold(vendaEspera.id)}
                         >
                           ×
                         </button>
@@ -2917,33 +3384,40 @@ ${Vt}`,
           </div>
         </div>
       )}
-      {ut &&
+      {descontoAuth &&
         (() => {
-          const O = async () => {
+          const confirmarAdmin = async () => {
+            // Enter duplo não pode registrar a venda duas vezes.
+            if (autorizandoRef.current) return;
+            autorizandoRef.current = true;
             try {
-              const U = await window.api.post('/api/auth/verify-admin', {
-                login: ut.login,
-                senha: ut.senha,
+              const res = await window.api.post('/api/auth/verify-admin', {
+                login: descontoAuth.login,
+                senha: descontoAuth.senha,
               });
-              if (U && U.ok) {
-                mn(null);
-                qr(true);
+              if (res && res.ok) {
+                const credenciais = { login: descontoAuth.login, senha: descontoAuth.senha };
+                setDescontoAuth(null);
+                // O servidor revalida a senha ao gravar a venda.
+                finalizeSale(true, credenciais);
               } else {
-                mn({
-                  ...ut,
+                setDescontoAuth({
+                  ...descontoAuth,
                   erro: 'Usuário não é admin nem gerente',
                 });
               }
-            } catch (U) {
-              const { status, cleanMsg } = parseApiError(U);
-              const We =
+            } catch (err) {
+              const { status, cleanMsg } = parseApiError(err);
+              const mensagem =
                 status === 401 || /senha|usu[aá]rio/i.test(cleanMsg)
                   ? 'Credenciais inválidas'
                   : cleanMsg || 'Erro ao autenticar';
-              mn({
-                ...ut,
-                erro: We,
+              setDescontoAuth({
+                ...descontoAuth,
+                erro: mensagem,
               });
+            } finally {
+              autorizandoRef.current = false;
             }
           };
           return (
@@ -2981,19 +3455,19 @@ ${Vt}`,
                     marginBottom: 12,
                   }}
                 >
-                  {ut.interna
-                    ? `Compra interna (venda a preço de custo, ${ut.pct.toFixed(1)}% de desconto) exige autorização.`
-                    : `Desconto de ${ut.pct.toFixed(1)}% ultrapassa o limite de ${ut.limite}%.`}{' '}
+                  {descontoAuth.interna
+                    ? `Compra interna (venda a preço de custo, ${descontoAuth.pct.toFixed(1)}% de desconto) exige autorização.`
+                    : `Desconto de ${descontoAuth.pct.toFixed(1)}% ultrapassa o limite de ${descontoAuth.limite}%.`}{' '}
                   Informe credenciais de um administrador ou gerente.
                 </p>
                 <div className="form-group">
                   <label>Login (admin ou gerente)</label>
                   <input
-                    value={ut.login}
-                    onChange={(U) =>
-                      mn({
-                        ...ut,
-                        login: U.target.value,
+                    value={descontoAuth.login}
+                    onChange={(evt) =>
+                      setDescontoAuth({
+                        ...descontoAuth,
+                        login: evt.target.value,
                         erro: '',
                       })
                     }
@@ -3004,21 +3478,21 @@ ${Vt}`,
                   <label>Senha</label>
                   <input
                     type="password"
-                    value={ut.senha}
-                    onChange={(U) =>
-                      mn({
-                        ...ut,
-                        senha: U.target.value,
+                    value={descontoAuth.senha}
+                    onChange={(evt) =>
+                      setDescontoAuth({
+                        ...descontoAuth,
+                        senha: evt.target.value,
                         erro: '',
                       })
                     }
-                    onKeyDown={(U) => {
-                      if (U.key === 'Enter') {
-                        O();
+                    onKeyDown={(evt) => {
+                      if (evt.key === 'Enter') {
+                        confirmarAdmin();
                       }
                     }}
                   />
-                  {ut.erro && (
+                  {descontoAuth.erro && (
                     <p
                       style={{
                         color: 'var(--danger)',
@@ -3026,7 +3500,7 @@ ${Vt}`,
                         marginTop: 4,
                       }}
                     >
-                      {ut.erro}
+                      {descontoAuth.erro}
                     </p>
                   )}
                 </div>
@@ -3042,7 +3516,7 @@ ${Vt}`,
                     style={{
                       flex: 1,
                     }}
-                    onClick={() => mn(null)}
+                    onClick={() => setDescontoAuth(null)}
                   >
                     Cancelar
                   </button>
@@ -3051,7 +3525,7 @@ ${Vt}`,
                     style={{
                       flex: 1,
                     }}
-                    onClick={O}
+                    onClick={confirmarAdmin}
                   >
                     Autorizar
                   </button>
@@ -3060,15 +3534,15 @@ ${Vt}`,
             </div>
           );
         })()}
-      {Gt && (
+      {toast && (
         <div
-          onClick={() => ia(null)}
+          onClick={() => setToast(null)}
           style={{
             position: 'fixed',
             bottom: 24,
             right: 24,
             zIndex: 400,
-            background: Gt.type === 'warning' ? 'var(--warning)' : 'var(--accent)',
+            background: toast.type === 'warning' ? 'var(--warning)' : 'var(--accent)',
             color: 'white',
             padding: '12px 18px',
             borderRadius: 8,
@@ -3079,45 +3553,44 @@ ${Vt}`,
             cursor: 'pointer',
           }}
         >
-          {Gt.msg}
+          {toast.msg}
         </div>
       )}
       {modalEl}
     </div>
   );
 }
-
 export function EstoqueSelect({ estoque, produtos, value, onChange }) {
-  const [y, p] = useState('');
-  const [j, g] = useState(false);
-  const m = estoque.filter((u) => u.quantidade > 0);
-  const a = (u) => {
-    const v = produtos.find((w) => w.id === u.produto_id);
-    return `${v ? v.nome : `#${u.produto_id}`} (${u.tamanho || '-'}/${u.cor || '-'}) — disp: ${u.quantidade}`;
+  const [busca, setBusca] = useState('');
+  const [aberto, setAberto] = useState(false);
+  const estoqueDisponivel = estoque.filter((item) => item.quantidade > 0);
+  const descricaoItem = (item) => {
+    const produto = produtos.find((produtoItem) => produtoItem.id === item.produto_id);
+    return `${produto ? produto.nome : `#${item.produto_id}`} (${item.tamanho || '-'}/${item.cor || '-'}) — disp: ${item.quantidade}`;
   };
-  const s = m.find((u) => String(u.id) === String(value));
-  const d = y
-    ? m.filter((u) => {
-        const v = produtos.find((w) => w.id === u.produto_id);
-        return fuzzyMatch(`${v ? v.nome : ''} ${u.tamanho || ''} ${u.cor || ''}`, y);
+  const selecionado = estoqueDisponivel.find((item) => String(item.id) === String(value));
+  const filtrados = busca
+    ? estoqueDisponivel.filter((item) => {
+        const produto = produtos.find((produtoItem) => produtoItem.id === item.produto_id);
+        return fuzzyMatch(`${produto ? produto.nome : ''} ${item.tamanho || ''} ${item.cor || ''}`, busca);
       })
-    : m;
+    : estoqueDisponivel;
   return (
     <div>
       <input
-        value={j ? y : s ? a(s) : ''}
+        value={aberto ? busca : selecionado ? descricaoItem(selecionado) : ''}
         placeholder="— escolher depois ao aprovar —"
         onFocus={() => {
-          g(true);
-          p('');
+          setAberto(true);
+          setBusca('');
         }}
-        onChange={(u) => {
-          p(u.target.value);
-          g(true);
+        onChange={(evt) => {
+          setBusca(evt.target.value);
+          setAberto(true);
         }}
-        onBlur={() => setTimeout(() => g(false), 150)}
+        onBlur={() => setTimeout(() => setAberto(false), 150)}
       />
-      {j && (
+      {aberto && (
         <div
           style={{
             marginTop: 4,
@@ -3131,8 +3604,8 @@ export function EstoqueSelect({ estoque, produtos, value, onChange }) {
           <div
             onMouseDown={() => {
               onChange('');
-              g(false);
-              p('');
+              setAberto(false);
+              setBusca('');
             }}
             style={{
               padding: '8px 10px',
@@ -3144,7 +3617,7 @@ export function EstoqueSelect({ estoque, produtos, value, onChange }) {
           >
             — escolher depois ao aprovar —
           </div>
-          {d.length === 0 ? (
+          {filtrados.length === 0 ? (
             <div
               style={{
                 padding: '8px 10px',
@@ -3155,13 +3628,13 @@ export function EstoqueSelect({ estoque, produtos, value, onChange }) {
               Nenhum item encontrado
             </div>
           ) : (
-            d.slice(0, 100).map((u) => (
+            filtrados.slice(0, 100).map((item) => (
               <div
-                key={u.id}
+                key={item.id}
                 onMouseDown={() => {
-                  onChange(String(u.id));
-                  g(false);
-                  p('');
+                  onChange(String(item.id));
+                  setAberto(false);
+                  setBusca('');
                 }}
                 style={{
                   padding: '8px 10px',
@@ -3170,7 +3643,7 @@ export function EstoqueSelect({ estoque, produtos, value, onChange }) {
                   fontSize: 14,
                 }}
               >
-                {a(u)}
+                {descricaoItem(item)}
               </div>
             ))
           )}

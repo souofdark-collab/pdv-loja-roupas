@@ -53,12 +53,24 @@ module.exports = (db) => {
       db.update('estoque', existing.id, { quantidade: existing.quantidade + (quantidade || 0), minimo: minimo || 5 });
       res.json(db.findOne('estoque', { id: existing.id }));
     } else {
+      // Cada variação precisa do PRÓPRIO código: sem ele a etiqueta sai com o
+      // código do produto e o PDV baixa a primeira variação com saldo.
+      let codigo = String(codigo_barras || '').trim();
+      if (!codigo) {
+        const usados = new Set([
+          ...db.select('estoque').map(e => e.codigo_barras),
+          ...db.select('produtos').map(p => p.codigo_barras)
+        ].filter(Boolean));
+        do {
+          codigo = '789' + String(Date.now() + Math.floor(Math.random() * 99999)).slice(-10);
+        } while (usados.has(codigo));
+      }
       const result = db.insert('estoque', {
         produto_id, tamanho: tamanho || '', cor: cor || '',
         quantidade: quantidade || 0, minimo: minimo || 5,
-        codigo_barras: codigo_barras || ''
+        codigo_barras: codigo
       });
-      res.json({ id: result.lastInsertRowid, ...req.body });
+      res.json({ id: result.lastInsertRowid, ...req.body, codigo_barras: codigo });
     }
   });
 
@@ -70,11 +82,43 @@ module.exports = (db) => {
     if (tamanho !== undefined) update.tamanho = tamanho;
     if (cor !== undefined) update.cor = cor;
     if (codigo_barras !== undefined) update.codigo_barras = codigo_barras;
-    db.update('estoque', req.params.id, update);
-    res.json(db.findOne('estoque', { id: Number(req.params.id) }));
+    const id = Number(req.params.id);
+    const atual = db.findOne('estoque', { id });
+    if (!atual) return res.status(404).json({ error: 'Item de estoque não encontrado' });
+    if (quantidade !== undefined && !Number.isInteger(Number(quantidade))) {
+      return res.status(400).json({ error: 'Quantidade deve ser um número inteiro' });
+    }
+    // Mudança de quantidade pela edição vira movimentação de ajuste + log,
+    // para o saldo sempre fechar com o histórico.
+    const mudouQtd = quantidade !== undefined && Number(quantidade) !== Number(atual.quantidade);
+    db.transaction(() => {
+      db.update('estoque', id, update);
+      if (mudouQtd) {
+        const now = new Date().toISOString();
+        const produto = db.findOne('produtos', { id: atual.produto_id });
+        db.insert('estoque_movimentacoes', {
+          estoque_id: id, tipo: 'ajuste', quantidade: Number(quantidade),
+          motivo: `Edição do item (era ${atual.quantidade})`,
+          usuario_id: req.user ? req.user.id : null, criado_em: now
+        });
+        db.insert('log_acoes', {
+          usuario_id: req.user ? req.user.id : null,
+          usuario_nome: req.user ? req.user.nome : 'Sistema',
+          acao: 'Ajuste de Estoque',
+          detalhes: `${produto ? produto.nome : `Estoque #${id}`} | ${atual.quantidade} → ${Number(quantidade)} | Edição do item`,
+          criado_em: now
+        });
+      }
+    })();
+    res.json(db.findOne('estoque', { id }));
   });
 
   router.delete('/estoque/:id', requireOperador, (req, res) => {
+    // Item que já foi vendido não pode sumir: o cancelamento da venda não
+    // teria para onde devolver a peça, e o histórico de movimentações iria junto.
+    if (db.select('venda_itens', { estoque_id: Number(req.params.id) }).length > 0) {
+      return res.status(400).json({ error: 'Este item já tem vendas registradas e não pode ser excluído. Zere a quantidade em vez de excluir.' });
+    }
     db.delete('estoque', req.params.id);
     res.json({ success: true });
   });

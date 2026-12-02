@@ -50,11 +50,17 @@ module.exports = (db) => {
   router.get('/produtos', (req, res) => {
     const produtos = db.select('produtos', { ativo: 1 });
     const categorias = db.select('categorias');
+    // Soma do estoque por produto — a tela de Produtos usa para esconder os esgotados.
+    const estoquePorProduto = new Map();
+    for (const e of db.select('estoque')) {
+      estoquePorProduto.set(e.produto_id, (estoquePorProduto.get(e.produto_id) || 0) + (Number(e.quantidade) || 0));
+    }
     const result = produtos.map(p => {
       const pCatId = typeof p.categoria_id === 'string' ? Number(p.categoria_id) : p.categoria_id;
       return {
         ...p,
-        categoria_nome: (categorias.find(c => c.id === pCatId) || {}).nome || null
+        categoria_nome: (categorias.find(c => c.id === pCatId) || {}).nome || null,
+        estoque_total: estoquePorProduto.get(p.id) || 0
       };
     });
     res.json(result.sort((a, b) => a.nome.localeCompare(b.nome)));

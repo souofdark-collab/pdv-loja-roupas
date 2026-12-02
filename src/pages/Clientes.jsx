@@ -1,244 +1,271 @@
 import { useEffect, useState } from 'react';
 import { useModal } from '../components/Modal';
+import { getErrorMessage } from '../utils/errors';
 import { exportPDF } from '../utils/pdfExport';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 export default function Clientes({ user }) {
-  const [l, f] = useState([]);
-  const [h, y] = useState(false);
-  const [p, j] = useState(null);
-  const [g, m] = useState({
+  const [clientes, setClientes] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
     nome: '',
     cpf: '',
     telefone: '',
     email: '',
     endereco: '',
     data_nascimento: '',
+    limite_credito: '',
   });
-  const [a, s] = useState('');
-  const [d, u] = useState(null);
-  const [v, w] = useState([]);
-  const [_, P] = useState(false);
-  const [k, A] = useState(null);
-  const [$, ee] = useState([]);
-  const [J, z] = useState(null);
-  const T = user && user.cargo === 'vendedor';
+  const [search, setSearch] = useState('');
+  const [selectedCliente, setSelectedCliente] = useState(null);
+  const [historico, setHistorico] = useState([]);
+  const [showHistorico, setShowHistorico] = useState(false);
+  const [fiadoModal, setFiadoModal] = useState(null);
+  const [fiadoResumo, setFiadoResumo] = useState([]);
+  const [pagamentoForm, setPagamentoForm] = useState(null);
+  const isVendedor = user && user.cargo === 'vendedor';
   const { showAlert, askConfirm, withLoading, modalEl } = useModal();
-  useEscapeKey(h, () => {
-    y(false);
-    j(null);
+  useEscapeKey(showForm, () => {
+    setShowForm(false);
+    setEditingId(null);
   });
-  useEscapeKey(_, () => P(false));
-  useEscapeKey(!!k, () => A(null));
-  useEscapeKey(!!J, () => z(null));
+  useEscapeKey(showHistorico, () => setShowHistorico(false));
+  useEscapeKey(!!fiadoModal, () => setFiadoModal(null));
+  useEscapeKey(!!pagamentoForm, () => setPagamentoForm(null));
   useEffect(() => {
-    G();
+    loadData();
   }, []);
-  const G = () => {
-    window.api.get('/api/clientes').then(f);
+  const loadData = () => {
+    window.api.get('/api/clientes').then(setClientes);
   };
-  const te = (Z = null) => {
-    if (Z) {
-      if (T && Z.criado_por_usuario_id !== user.id) {
+  const handleOpenForm = (cliente = null) => {
+    if (cliente) {
+      if (isVendedor && cliente.criado_por_usuario_id !== user.id) {
         showAlert('Você só pode editar clientes criados por você.');
         return;
       }
-      j(Z.id);
-      m({
-        nome: Z.nome,
-        cpf: Z.cpf || '',
-        telefone: Z.telefone || '',
-        email: Z.email || '',
-        endereco: Z.endereco || '',
-        data_nascimento: Z.data_nascimento || '',
+      setEditingId(cliente.id);
+      setForm({
+        nome: cliente.nome,
+        cpf: cliente.cpf || '',
+        telefone: cliente.telefone || '',
+        email: cliente.email || '',
+        endereco: cliente.endereco || '',
+        data_nascimento: cliente.data_nascimento || '',
+        limite_credito: Number(cliente.limite_credito) > 0 ? String(cliente.limite_credito) : '',
       });
     } else {
-      j(null);
-      m({
+      setEditingId(null);
+      setForm({
         nome: '',
         cpf: '',
         telefone: '',
         email: '',
         endereco: '',
         data_nascimento: '',
+        limite_credito: '',
       });
     }
-    y(true);
+    setShowForm(true);
   };
-  const oe = (Z) => {
-    const se = Z.replace(/\D/g, '').slice(0, 14);
-    return se.length <= 11
-      ? se.length <= 3
-        ? se
-        : se.length <= 6
-          ? `${se.slice(0, 3)}.${se.slice(3)}`
-          : se.length <= 9
-            ? `${se.slice(0, 3)}.${se.slice(3, 6)}.${se.slice(6)}`
-            : `${se.slice(0, 3)}.${se.slice(3, 6)}.${se.slice(6, 9)}-${se.slice(9)}`
-      : `${se.slice(0, 2)}.${se.slice(2, 5)}.${se.slice(5, 8)}/${se.slice(8, 12)}-${se.slice(12)}`;
+  const formatCPF = (valor) => {
+    const digitos = valor.replace(/\D/g, '').slice(0, 14);
+    return digitos.length <= 11
+      ? digitos.length <= 3
+        ? digitos
+        : digitos.length <= 6
+          ? `${digitos.slice(0, 3)}.${digitos.slice(3)}`
+          : digitos.length <= 9
+            ? `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6)}`
+            : `${digitos.slice(0, 3)}.${digitos.slice(3, 6)}.${digitos.slice(6, 9)}-${digitos.slice(9)}`
+      : `${digitos.slice(0, 2)}.${digitos.slice(2, 5)}.${digitos.slice(5, 8)}/${digitos.slice(8, 12)}-${digitos.slice(12)}`;
   };
-  const X = (Z) => {
-    const se = Z.replace(/\D/g, '').slice(0, 11);
-    return se.length <= 2
-      ? se.length
-        ? `(${se}`
+  const formatPhone = (valor) => {
+    const digitos = valor.replace(/\D/g, '').slice(0, 11);
+    return digitos.length <= 2
+      ? digitos.length
+        ? `(${digitos}`
         : ''
-      : se.length <= 7
-        ? `(${se.slice(0, 2)}) ${se.slice(2)}`
-        : `(${se.slice(0, 2)}) ${se.slice(2, 7)}-${se.slice(7)}`;
+      : digitos.length <= 7
+        ? `(${digitos.slice(0, 2)}) ${digitos.slice(2)}`
+        : `(${digitos.slice(0, 2)}) ${digitos.slice(2, 7)}-${digitos.slice(7)}`;
   };
-  const fe = (Z) => {
-    m({
-      ...g,
-      cpf: oe(Z),
+  const handleCPFChange = (valor) => {
+    setForm({
+      ...form,
+      cpf: formatCPF(valor),
     });
   };
-  const ie = (Z) => {
-    m({
-      ...g,
-      telefone: X(Z),
+  const handlePhoneChange = (valor) => {
+    setForm({
+      ...form,
+      telefone: formatPhone(valor),
     });
   };
-  const K = (Z) => {
-    const se = (Z || '').replace(/\D/g, '');
-    if (se.length !== 11 || /^(\d)\1{10}$/.test(se)) return false;
-    const Oe = (Ae) => {
-      let $e = 0;
-      for (let Q = 0; Q < Ae; Q++) $e += Number(se[Q]) * (Ae + 1 - Q);
-      const qe = ($e * 10) % 11;
-      return qe === 10 ? 0 : qe;
+  const validateCPF = (valor) => {
+    const digitos = (valor || '').replace(/\D/g, '');
+    if (digitos.length !== 11 || /^(\d)\1{10}$/.test(digitos)) return false;
+    const calcularDigito = (tamanho) => {
+      let soma = 0;
+      for (let idx = 0; idx < tamanho; idx++) soma += Number(digitos[idx]) * (tamanho + 1 - idx);
+      const resto = (soma * 10) % 11;
+      return resto === 10 ? 0 : resto;
     };
-    return Oe(9) === Number(se[9]) && Oe(10) === Number(se[10]);
+    return calcularDigito(9) === Number(digitos[9]) && calcularDigito(10) === Number(digitos[10]);
   };
-  const V = (Z) => {
-    const se = (Z || '').replace(/\D/g, '');
-    if (se.length !== 14 || /^(\d)\1{13}$/.test(se)) return false;
-    const Oe = (Ae) => {
-      const $e = Ae === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
-      let qe = 0;
-      for (let R = 0; R < Ae; R++) qe += Number(se[R]) * $e[R];
-      const Q = qe % 11;
-      return Q < 2 ? 0 : 11 - Q;
+  const validateCNPJ = (valor) => {
+    const digitos = (valor || '').replace(/\D/g, '');
+    if (digitos.length !== 14 || /^(\d)\1{13}$/.test(digitos)) return false;
+    const calcularDigito = (tamanho) => {
+      const pesos =
+        tamanho === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2];
+      let soma = 0;
+      for (let idx = 0; idx < tamanho; idx++) soma += Number(digitos[idx]) * pesos[idx];
+      const resto = soma % 11;
+      return resto < 2 ? 0 : 11 - resto;
     };
-    return Oe(12) === Number(se[12]) && Oe(13) === Number(se[13]);
+    return calcularDigito(12) === Number(digitos[12]) && calcularDigito(13) === Number(digitos[13]);
   };
-  const ce = (Z) => {
-    const se = (Z || '').replace(/\D/g, '');
-    return se ? (se.length === 11 ? K(se) : se.length === 14 ? V(se) : false) : true;
+  const validateDoc = (valor) => {
+    const digitos = (valor || '').replace(/\D/g, '');
+    return digitos
+      ? digitos.length === 11
+        ? validateCPF(digitos)
+        : digitos.length === 14
+          ? validateCNPJ(digitos)
+          : false
+      : true;
   };
-  const L = async (Z) => {
-    if ((Z.preventDefault(), g.cpf && !ce(g.cpf))) {
+  const handleSubmit = async (evt) => {
+    if ((evt.preventDefault(), form.cpf && !validateDoc(form.cpf))) {
       showAlert('CPF/CNPJ inválido. Verifique os dígitos.');
       return;
     }
-    await withLoading('Salvando cliente...', () =>
-      p
-        ? window.api.put(`/api/clientes/${p}`, g)
-        : window.api.post('/api/clientes', {
-            ...g,
-            criado_por_usuario_id: T ? user.id : null,
-          }),
-    );
-    m({
+    const dadosCliente = { ...form, limite_credito: Number(form.limite_credito) || 0 };
+    try {
+      await withLoading('Salvando cliente...', () =>
+        editingId
+          ? window.api.put(`/api/clientes/${editingId}`, dadosCliente)
+          : window.api.post('/api/clientes', {
+              ...dadosCliente,
+              criado_por_usuario_id: isVendedor ? user.id : null,
+            }),
+      );
+    } catch (err) {
+      showAlert(getErrorMessage(err, 'Não foi possível salvar o cliente.'));
+      return;
+    }
+    setForm({
       nome: '',
       cpf: '',
       telefone: '',
       email: '',
       endereco: '',
       data_nascimento: '',
+      limite_credito: '',
     });
-    y(false);
-    j(null);
-    G();
+    setShowForm(false);
+    setEditingId(null);
+    loadData();
   };
-  const ae = async (Z) => {
-    if (T) {
+  const handleDelete = async (clienteId) => {
+    if (isVendedor) {
       showAlert('Vendedores não podem excluir clientes.');
       return;
     }
     askConfirm('Excluir este cliente?', async () => {
-      await window.api.delete(`/api/clientes/${Z}`);
-      G();
+      try {
+        await window.api.delete(`/api/clientes/${clienteId}`);
+        loadData();
+      } catch (err) {
+        showAlert(getErrorMessage(err, 'Não foi possível excluir o cliente.'));
+      }
     });
   };
-  const de = async (Z) => {
-    u(Z);
-    const Oe = (await window.api.get('/api/vendas'))
-      .filter(($e) => $e.cliente_id === Z.id)
-      .sort(($e, qe) => new Date(qe.data) - new Date($e.data));
-    const Ae = await Promise.all(Oe.map(async ($e) => await window.api.get(`/api/vendas/${$e.id}`)));
-    w(Ae);
-    P(true);
+  const handleVerHistorico = async (cliente) => {
+    setSelectedCliente(cliente);
+    const vendasCliente = (await window.api.get('/api/vendas'))
+      .filter((venda) => venda.cliente_id === cliente.id)
+      .sort((vendaA, vendaB) => new Date(vendaB.data) - new Date(vendaA.data));
+    const vendasDetalhadas = await Promise.all(
+      vendasCliente.map(async (venda) => await window.api.get(`/api/vendas/${venda.id}`)),
+    );
+    setHistorico(vendasDetalhadas);
+    setShowHistorico(true);
   };
-  const Se = (Z) => `R$ ${Number(Z).toFixed(2)}`;
-  const N = v.filter((Z) => Z.status !== 'cancelada').reduce((Z, se) => Z + Number(se.total), 0);
-  const W = async (Z) => {
-    u(Z);
-    const se = await window.api.get(`/api/fiado/cliente/${Z.id}`);
-    ee(se.vendas || []);
-    A(Z);
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
+  const totalGasto = historico
+    .filter((venda) => venda.status !== 'cancelada')
+    .reduce((acc, venda) => acc + Number(venda.total), 0);
+  const openFiado = async (cliente) => {
+    setSelectedCliente(cliente);
+    const res = await window.api.get(`/api/fiado/cliente/${cliente.id}`);
+    setFiadoResumo(res.vendas || []);
+    setFiadoModal(cliente);
   };
-  const be = async () => {
-    if (!J) return;
-    const Z = Number(J.valor);
-    if (!Z || Z <= 0) {
+  const pagarFiado = async () => {
+    if (!pagamentoForm) return;
+    const valorPago = Number(pagamentoForm.valor);
+    if (!valorPago || valorPago <= 0) {
       showAlert('Valor inválido');
       return;
     }
     try {
-      if (
-        (await window.api.post('/api/fiado/pagamento', {
-          venda_id: J.venda_id,
-          valor: Z,
-          forma_pagamento: J.forma_pagamento || 'dinheiro',
+      // withLoading cobre a tela: duplo clique não registra o pagamento duas vezes.
+      await withLoading('Registrando pagamento...', () =>
+        window.api.post('/api/fiado/pagamento', {
+          venda_id: pagamentoForm.venda_id,
+          valor: valorPago,
+          forma_pagamento: pagamentoForm.forma_pagamento || 'dinheiro',
           usuario_id: user?.id,
-          observacao: J.observacao || '',
+          observacao: pagamentoForm.observacao || '',
         }),
-        z(null),
-        d)
-      ) {
-        const Oe = await window.api.get(`/api/fiado/cliente/${d.id}`);
-        ee(Oe.vendas || []);
+      );
+      setPagamentoForm(null);
+      if (selectedCliente) {
+        const res = await window.api.get(`/api/fiado/cliente/${selectedCliente.id}`);
+        setFiadoResumo(res.vendas || []);
       }
-    } catch (Oe) {
-      showAlert(Oe.data?.error || 'Erro ao registrar pagamento');
+    } catch (err) {
+      showAlert(getErrorMessage(err, 'Erro ao registrar pagamento'));
     }
   };
-  const ge = $.filter((Z) => Z.status === 'finalizada').reduce(
-    (Z, se) => Z + Number(se.saldo_devedor || 0),
-    0,
-  );
-  const ke = () => {
-    if (!d || !v.length) return;
-    const Z = ['#', 'Data', 'Produtos', 'Pagamento', 'Status', 'Total'];
-    const se = [];
-    v.forEach((Oe) => {
-      const Ae = (Oe.itens || []).map(($e) => `${$e.produto_nome} (${$e.quantidade}x)`).join(', ');
-      se.push([
-        `#${Oe.id}`,
-        new Date(Oe.data).toLocaleString('pt-BR'),
-        Ae,
-        Oe.forma_pagamento,
-        Oe.status,
-        Se(Oe.total),
+  const saldoTotalFiado = fiadoResumo
+    .filter((venda) => venda.status === 'finalizada')
+    .reduce((acc, venda) => acc + Number(venda.saldo_devedor || 0), 0);
+  const exportHistoricoPDF = () => {
+    if (!selectedCliente || !historico.length) return;
+    const cabecalhos = ['#', 'Data', 'Produtos', 'Pagamento', 'Status', 'Total'];
+    const linhas = [];
+    historico.forEach((venda) => {
+      const produtosTexto = (venda.itens || [])
+        .map((item) => `${item.produto_nome} (${item.quantidade}x)`)
+        .join(', ');
+      linhas.push([
+        `#${venda.id}`,
+        new Date(venda.data).toLocaleString('pt-BR'),
+        produtosTexto,
+        venda.forma_pagamento,
+        venda.status,
+        formatCurrency(venda.total),
       ]);
     });
     exportPDF({
-      title: `Histórico de Compras - ${d.nome}`,
-      headers: Z,
-      data: se,
-      footer: `${v.length} compras | Total gasto: ${Se(N)}`,
-      filename: `compras-${d.nome.replace(/\s+/g, '-').toLowerCase()}-${new Date().toISOString().split('T')[0]}.pdf`,
+      title: `Histórico de Compras - ${selectedCliente.nome}`,
+      headers: cabecalhos,
+      data: linhas,
+      footer: `${historico.length} compras | Total gasto: ${formatCurrency(totalGasto)}`,
+      filename: `compras-${selectedCliente.nome.replace(/\s+/g, '-').toLowerCase()}-${new Date().toISOString().split('T')[0]}.pdf`,
     });
   };
-  const Te = a
-    ? l.filter(
-        (Z) =>
-          Z.nome.toLowerCase().includes(a.toLowerCase()) ||
-          (Z.cpf && Z.cpf.includes(a)) ||
-          (Z.telefone && Z.telefone.includes(a)),
+  const filtered = search
+    ? clientes.filter(
+        (cliente) =>
+          cliente.nome.toLowerCase().includes(search.toLowerCase()) ||
+          (cliente.cpf && cliente.cpf.includes(search)) ||
+          (cliente.telefone && cliente.telefone.includes(search)),
       )
-    : l;
+    : clientes;
   return (
     <div>
       <div
@@ -250,15 +277,15 @@ export default function Clientes({ user }) {
         }}
       >
         <h1>Clientes</h1>
-        <button className="btn-primary" onClick={() => te()}>
+        <button className="btn-primary" onClick={() => handleOpenForm()}>
           + Novo Cliente
         </button>
       </div>
-      {h && (
+      {showForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(Z) => Z.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 760,
               width: '92vw',
@@ -271,9 +298,9 @@ export default function Clientes({ user }) {
                 marginBottom: 16,
               }}
             >
-              {p ? 'Editar Cliente' : 'Novo Cliente'}
+              {editingId ? 'Editar Cliente' : 'Novo Cliente'}
             </h3>
-            <form onSubmit={L}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
                 <div
                   className="form-group"
@@ -285,11 +312,11 @@ export default function Clientes({ user }) {
                   <input
                     type="text"
                     autoComplete="off"
-                    value={g.nome}
-                    onChange={(Z) =>
-                      m({
-                        ...g,
-                        nome: Z.target.value,
+                    value={form.nome}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        nome: evt.target.value,
                       })
                     }
                     required
@@ -301,8 +328,8 @@ export default function Clientes({ user }) {
                   <input
                     type="text"
                     autoComplete="off"
-                    value={g.cpf}
-                    onChange={(Z) => fe(Z.target.value)}
+                    value={form.cpf}
+                    onChange={(evt) => handleCPFChange(evt.target.value)}
                     placeholder="000.000.000-00 ou 00.000.000/0000-00"
                   />
                 </div>
@@ -313,8 +340,8 @@ export default function Clientes({ user }) {
                   <input
                     type="text"
                     autoComplete="off"
-                    value={g.telefone}
-                    onChange={(Z) => ie(Z.target.value)}
+                    value={form.telefone}
+                    onChange={(evt) => handlePhoneChange(evt.target.value)}
                     placeholder="(00) 00000-0000"
                   />
                 </div>
@@ -323,11 +350,11 @@ export default function Clientes({ user }) {
                   <input
                     type="text"
                     autoComplete="off"
-                    value={g.email}
-                    onChange={(Z) =>
-                      m({
-                        ...g,
-                        email: Z.target.value,
+                    value={form.email}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        email: evt.target.value,
                       })
                     }
                   />
@@ -344,11 +371,11 @@ export default function Clientes({ user }) {
                   <input
                     type="text"
                     autoComplete="off"
-                    value={g.endereco}
-                    onChange={(Z) =>
-                      m({
-                        ...g,
-                        endereco: Z.target.value,
+                    value={form.endereco}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        endereco: evt.target.value,
                       })
                     }
                   />
@@ -357,13 +384,30 @@ export default function Clientes({ user }) {
                   <label>Data de Nascimento</label>
                   <input
                     type="date"
-                    value={g.data_nascimento}
-                    onChange={(Z) =>
-                      m({
-                        ...g,
-                        data_nascimento: Z.target.value,
+                    value={form.data_nascimento}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        data_nascimento: evt.target.value,
                       })
                     }
+                  />
+                </div>
+                <div className="form-group">
+                  <label>Limite de fiado (R$)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.limite_credito}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        limite_credito: evt.target.value,
+                      })
+                    }
+                    placeholder="Sem limite"
+                    title="Total máximo em aberto no fiado. Vazio ou 0 = sem limite."
                   />
                 </div>
               </div>
@@ -379,14 +423,14 @@ export default function Clientes({ user }) {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    y(false);
-                    j(null);
+                    setShowForm(false);
+                    setEditingId(null);
                   }}
                 >
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
-                  {p ? 'Atualizar Cliente' : 'Salvar Cliente'}
+                  {editingId ? 'Atualizar Cliente' : 'Salvar Cliente'}
                 </button>
               </div>
             </form>
@@ -396,8 +440,8 @@ export default function Clientes({ user }) {
       <div className="card">
         <input
           placeholder="Buscar por nome, CPF ou telefone..."
-          value={a}
-          onChange={(Z) => s(Z.target.value)}
+          value={search}
+          onChange={(evt) => setSearch(evt.target.value)}
           style={{
             marginBottom: 16,
           }}
@@ -421,18 +465,18 @@ export default function Clientes({ user }) {
               </tr>
             </thead>
             <tbody>
-              {Te.map((Z) => (
-                <tr key={Z.id}>
-                  <td>{Z.nome}</td>
-                  <td>{Z.cpf || '-'}</td>
-                  <td>{Z.telefone || '-'}</td>
-                  <td>{Z.email || '-'}</td>
+              {filtered.map((cliente) => (
+                <tr key={cliente.id}>
+                  <td>{cliente.nome}</td>
+                  <td>{cliente.cpf || '-'}</td>
+                  <td>{cliente.telefone || '-'}</td>
+                  <td>{cliente.email || '-'}</td>
                   <td>
-                    {Z.data_nascimento
-                      ? new Date(Z.data_nascimento + 'T00:00:00').toLocaleDateString('pt-BR')
+                    {cliente.data_nascimento
+                      ? new Date(cliente.data_nascimento + 'T00:00:00').toLocaleDateString('pt-BR')
                       : '-'}
                   </td>
-                  <td>{Z.endereco || '-'}</td>
+                  <td>{cliente.endereco || '-'}</td>
                   <td
                     style={{
                       display: 'flex',
@@ -445,7 +489,7 @@ export default function Clientes({ user }) {
                         padding: '4px 10px',
                         fontSize: 12,
                       }}
-                      onClick={() => de(Z)}
+                      onClick={() => handleVerHistorico(cliente)}
                     >
                       Ver Compras
                     </button>
@@ -455,30 +499,30 @@ export default function Clientes({ user }) {
                         padding: '4px 10px',
                         fontSize: 12,
                       }}
-                      onClick={() => W(Z)}
+                      onClick={() => openFiado(cliente)}
                     >
                       Fiado
                     </button>
-                    {(!T || Z.criado_por_usuario_id === user.id) && (
+                    {(!isVendedor || cliente.criado_por_usuario_id === user.id) && (
                       <button
                         className="btn-warning"
                         style={{
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => te(Z)}
+                        onClick={() => handleOpenForm(cliente)}
                       >
                         Editar
                       </button>
                     )}
-                    {!T && (
+                    {!isVendedor && (
                       <button
                         className="btn-danger"
                         style={{
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => ae(Z.id)}
+                        onClick={() => handleDelete(cliente.id)}
                       >
                         Excluir
                       </button>
@@ -488,7 +532,7 @@ export default function Clientes({ user }) {
               ))}
             </tbody>
           </table>
-          {Te.length === 0 && (
+          {filtered.length === 0 && (
             <p
               style={{
                 textAlign: 'center',
@@ -502,7 +546,7 @@ export default function Clientes({ user }) {
         </div>
       </div>
       {modalEl}
-      {k && (
+      {fiadoModal && (
         <div className="modal-overlay">
           <div
             className="modal"
@@ -510,7 +554,7 @@ export default function Clientes({ user }) {
               maxWidth: 700,
               width: '90%',
             }}
-            onClick={(Z) => Z.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
           >
             <button
               className="btn-danger"
@@ -521,8 +565,8 @@ export default function Clientes({ user }) {
                 padding: '4px 10px',
               }}
               onClick={() => {
-                A(null);
-                z(null);
+                setFiadoModal(null);
+                setPagamentoForm(null);
               }}
             >
               Fechar
@@ -532,7 +576,7 @@ export default function Clientes({ user }) {
                 marginBottom: 8,
               }}
             >
-              Fiado — {k.nome}
+              Fiado — {fiadoModal.nome}
             </h2>
             <p
               style={{
@@ -543,13 +587,13 @@ export default function Clientes({ user }) {
               Saldo total em aberto:{' '}
               <strong
                 style={{
-                  color: ge > 0 ? 'var(--danger, crimson)' : 'var(--accent)',
+                  color: saldoTotalFiado > 0 ? 'var(--danger, crimson)' : 'var(--accent)',
                 }}
               >
-                {Se(ge)}
+                {formatCurrency(saldoTotalFiado)}
               </strong>
             </p>
-            {$.length === 0 ? (
+            {fiadoResumo.length === 0 ? (
               <p
                 style={{
                   textAlign: 'center',
@@ -575,6 +619,7 @@ export default function Clientes({ user }) {
                     <tr>
                       <th>Venda</th>
                       <th>Data</th>
+                      <th>Vencimento</th>
                       <th>Total</th>
                       <th>Saldo</th>
                       <th>Status</th>
@@ -582,23 +627,39 @@ export default function Clientes({ user }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {$.map((Z) => (
-                      <tr key={Z.id}>
-                        <td>#{Z.id}</td>
-                        <td>{new Date(Z.data).toLocaleDateString('pt-BR')}</td>
-                        <td>{Se(Z.total)}</td>
+                    {fiadoResumo.map((venda) => (
+                      <tr key={venda.id}>
+                        <td>#{venda.id}</td>
+                        <td>{new Date(venda.data).toLocaleDateString('pt-BR')}</td>
+                        <td
+                          style={{
+                            color:
+                              venda.vencimento &&
+                              Number(venda.saldo_devedor || 0) > 0 &&
+                              venda.vencimento < new Date().toLocaleDateString('sv-SE')
+                                ? 'var(--danger)'
+                                : undefined,
+                            fontWeight: 600,
+                          }}
+                        >
+                          {venda.vencimento
+                            ? new Date(venda.vencimento + 'T00:00:00').toLocaleDateString('pt-BR')
+                            : '-'}
+                        </td>
+                        <td>{formatCurrency(venda.total)}</td>
                         <td>
                           <strong
                             style={{
-                              color: Number(Z.saldo_devedor || 0) > 0 ? 'var(--danger, crimson)' : 'inherit',
+                              color:
+                                Number(venda.saldo_devedor || 0) > 0 ? 'var(--danger, crimson)' : 'inherit',
                             }}
                           >
-                            {Se(Z.saldo_devedor || 0)}
+                            {formatCurrency(venda.saldo_devedor || 0)}
                           </strong>
                         </td>
-                        <td>{Number(Z.saldo_devedor || 0) <= 0 ? 'quitado' : 'em aberto'}</td>
+                        <td>{Number(venda.saldo_devedor || 0) <= 0 ? 'quitado' : 'em aberto'}</td>
                         <td>
-                          {Number(Z.saldo_devedor || 0) > 0 && Z.status === 'finalizada' && (
+                          {Number(venda.saldo_devedor || 0) > 0 && venda.status === 'finalizada' && (
                             <button
                               className="btn-primary"
                               style={{
@@ -606,9 +667,9 @@ export default function Clientes({ user }) {
                                 fontSize: 12,
                               }}
                               onClick={() =>
-                                z({
-                                  venda_id: Z.id,
-                                  valor: Z.saldo_devedor,
+                                setPagamentoForm({
+                                  venda_id: venda.id,
+                                  valor: venda.saldo_devedor,
                                   forma_pagamento: 'dinheiro',
                                   observacao: '',
                                 })
@@ -624,7 +685,7 @@ export default function Clientes({ user }) {
                 </table>
               </div>
             )}
-            {J && (
+            {pagamentoForm && (
               <div
                 className="card"
                 style={{
@@ -636,7 +697,7 @@ export default function Clientes({ user }) {
                     marginBottom: 12,
                   }}
                 >
-                  Receber pagamento — Venda #{J.venda_id}
+                  Receber pagamento — Venda #{pagamentoForm.venda_id}
                 </h3>
                 <div className="form-row">
                   <div className="form-group">
@@ -644,11 +705,11 @@ export default function Clientes({ user }) {
                     <input
                       type="number"
                       step="0.01"
-                      value={J.valor}
-                      onChange={(Z) =>
-                        z({
-                          ...J,
-                          valor: Z.target.value,
+                      value={pagamentoForm.valor}
+                      onChange={(evt) =>
+                        setPagamentoForm({
+                          ...pagamentoForm,
+                          valor: evt.target.value,
                         })
                       }
                     />
@@ -656,11 +717,11 @@ export default function Clientes({ user }) {
                   <div className="form-group">
                     <label>Forma</label>
                     <select
-                      value={J.forma_pagamento}
-                      onChange={(Z) =>
-                        z({
-                          ...J,
-                          forma_pagamento: Z.target.value,
+                      value={pagamentoForm.forma_pagamento}
+                      onChange={(evt) =>
+                        setPagamentoForm({
+                          ...pagamentoForm,
+                          forma_pagamento: evt.target.value,
                         })
                       }
                     >
@@ -675,11 +736,11 @@ export default function Clientes({ user }) {
                   <label>Observação</label>
                   <input
                     type="text"
-                    value={J.observacao}
-                    onChange={(Z) =>
-                      z({
-                        ...J,
-                        observacao: Z.target.value,
+                    value={pagamentoForm.observacao}
+                    onChange={(evt) =>
+                      setPagamentoForm({
+                        ...pagamentoForm,
+                        observacao: evt.target.value,
                       })
                     }
                   />
@@ -690,10 +751,10 @@ export default function Clientes({ user }) {
                     gap: 8,
                   }}
                 >
-                  <button className="btn-secondary" onClick={() => z(null)}>
+                  <button className="btn-secondary" onClick={() => setPagamentoForm(null)}>
                     Cancelar
                   </button>
-                  <button className="btn-primary" onClick={be}>
+                  <button className="btn-primary" onClick={pagarFiado}>
                     Confirmar Pagamento
                   </button>
                 </div>
@@ -702,7 +763,7 @@ export default function Clientes({ user }) {
           </div>
         </div>
       )}
-      {_ && d && (
+      {showHistorico && selectedCliente && (
         <div className="modal-overlay">
           <div
             className="modal"
@@ -710,7 +771,7 @@ export default function Clientes({ user }) {
               maxWidth: 900,
               width: '90%',
             }}
-            onClick={(Z) => Z.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
           >
             <button
               className="btn-danger"
@@ -721,7 +782,7 @@ export default function Clientes({ user }) {
                 padding: '4px 10px',
                 zIndex: 1,
               }}
-              onClick={() => P(false)}
+              onClick={() => setShowHistorico(false)}
             >
               Fechar
             </button>
@@ -730,11 +791,11 @@ export default function Clientes({ user }) {
                 marginBottom: 8,
               }}
             >
-              Histórico de Compras - {d.nome}
+              Histórico de Compras - {selectedCliente.nome}
             </h2>
             <button
               className="btn-secondary"
-              onClick={ke}
+              onClick={exportHistoricoPDF}
               style={{
                 position: 'absolute',
                 top: 12,
@@ -753,13 +814,13 @@ export default function Clientes({ user }) {
                 marginBottom: 16,
               }}
             >
-              {v.length} vendas | Total gasto:{' '}
+              {historico.length} vendas | Total gasto:{' '}
               <strong
                 style={{
                   color: 'var(--accent)',
                 }}
               >
-                {Se(N)}
+                {formatCurrency(totalGasto)}
               </strong>
             </p>
             <div
@@ -768,7 +829,7 @@ export default function Clientes({ user }) {
                 overflow: 'auto',
               }}
             >
-              {v.length === 0 ? (
+              {historico.length === 0 ? (
                 <p
                   style={{
                     textAlign: 'center',
@@ -779,9 +840,9 @@ export default function Clientes({ user }) {
                   Nenhuma compra registrada
                 </p>
               ) : (
-                v.map((Z) => (
+                historico.map((venda) => (
                   <div
-                    key={Z.id}
+                    key={venda.id}
                     className="card"
                     style={{
                       marginBottom: 12,
@@ -795,7 +856,7 @@ export default function Clientes({ user }) {
                       }}
                     >
                       <div>
-                        <strong>Venda #{Z.id}</strong> - {new Date(Z.data).toLocaleString('pt-BR')}
+                        <strong>Venda #{venda.id}</strong> - {new Date(venda.data).toLocaleString('pt-BR')}
                       </div>
                       <div
                         style={{
@@ -805,16 +866,16 @@ export default function Clientes({ user }) {
                         }}
                       >
                         <span
-                          className={`badge ${Z.status === 'finalizada' ? 'badge-success' : Z.status === 'cancelada' ? 'badge-danger' : 'badge-warning'}`}
+                          className={`badge ${venda.status === 'finalizada' ? 'badge-success' : venda.status === 'cancelada' ? 'badge-danger' : 'badge-warning'}`}
                         >
-                          {Z.status}
+                          {venda.status}
                         </span>
                         <strong
                           style={{
                             color: 'var(--accent)',
                           }}
                         >
-                          {Se(Z.total)}
+                          {formatCurrency(venda.total)}
                         </strong>
                       </div>
                     </div>
@@ -825,7 +886,7 @@ export default function Clientes({ user }) {
                         marginBottom: 4,
                       }}
                     >
-                      Pagamento: {Z.forma_pagamento}
+                      Pagamento: {venda.forma_pagamento}
                     </p>
                     <table
                       style={{
@@ -841,15 +902,15 @@ export default function Clientes({ user }) {
                         </tr>
                       </thead>
                       <tbody>
-                        {Z.itens &&
-                          Z.itens.map((se) => (
-                            <tr key={se.id}>
+                        {venda.itens &&
+                          venda.itens.map((item) => (
+                            <tr key={item.id}>
                               <td>
-                                {se.produto_nome} {se.tamanho && `(${se.tamanho}/${se.cor})`}
+                                {item.produto_nome} {item.tamanho && `(${item.tamanho}/${item.cor})`}
                               </td>
-                              <td>{se.quantidade}</td>
-                              <td>{Se(se.preco_unitario)}</td>
-                              <td>{Se(se.quantidade * se.preco_unitario)}</td>
+                              <td>{item.quantidade}</td>
+                              <td>{formatCurrency(item.preco_unitario)}</td>
+                              <td>{formatCurrency(item.quantidade * item.preco_unitario)}</td>
                             </tr>
                           ))}
                       </tbody>

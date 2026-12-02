@@ -3,72 +3,73 @@ import { useModal } from '../components/Modal';
 import { getErrorMessage } from '../utils/errors';
 import { getStoredUser } from '../utils/session';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 export default function Categorias() {
-  const i = getStoredUser()?.cargo === 'vendedor';
-  const [l, f] = useState([]);
-  const [h, y] = useState(false);
-  const [p, j] = useState(null);
-  const [g, m] = useState({
+  const isVendedor = getStoredUser()?.cargo === 'vendedor';
+  const [categorias, setCategorias] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
     nome: '',
     descricao: '',
   });
   const { askConfirm, showAlert, withLoading, modalEl } = useModal();
-  useEscapeKey(h, () => {
-    y(false);
-    j(null);
+  useEscapeKey(showForm, () => {
+    setShowForm(false);
+    setEditingId(null);
   });
   useEffect(() => {
-    v();
+    loadData();
   }, []);
-  const v = () => {
-    window.api.get('/api/categorias').then(f);
+  const loadData = () => {
+    window.api.get('/api/categorias').then(setCategorias);
   };
-  const w = (A = null) => {
-    if (A) {
-      j(A.id);
-      m({
-        nome: A.nome,
-        descricao: A.descricao || '',
+  const handleOpenForm = (categoriaEdicao = null) => {
+    if (categoriaEdicao) {
+      setEditingId(categoriaEdicao.id);
+      setForm({
+        nome: categoriaEdicao.nome,
+        descricao: categoriaEdicao.descricao || '',
       });
     } else {
-      j(null);
-      m({
+      setEditingId(null);
+      setForm({
         nome: '',
         descricao: '',
       });
     }
-    y(true);
+    setShowForm(true);
   };
-  const _ = async (A) => {
-    A.preventDefault();
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
     try {
       await withLoading('Salvando categoria...', () =>
-        p ? window.api.put(`/api/categorias/${p}`, g) : window.api.post('/api/categorias', g),
+        editingId
+          ? window.api.put(`/api/categorias/${editingId}`, form)
+          : window.api.post('/api/categorias', form),
       );
-      m({
+      setForm({
         nome: '',
         descricao: '',
       });
-      y(false);
-      j(null);
-      v();
-    } catch ($) {
-      const ee = getErrorMessage($);
-      showAlert(ee, {
+      setShowForm(false);
+      setEditingId(null);
+      loadData();
+    } catch (err) {
+      const mensagemErro = getErrorMessage(err);
+      showAlert(mensagemErro, {
         title: 'Erro ao salvar',
         danger: true,
       });
     }
   };
-  const P = async (A) => {
+  const handleDelete = async (categoriaId) => {
     askConfirm('Excluir esta categoria?', async () => {
       try {
-        await window.api.delete(`/api/categorias/${A}`);
-        v();
-      } catch ($) {
-        const ee = getErrorMessage($);
-        showAlert(ee, {
+        await window.api.delete(`/api/categorias/${categoriaId}`);
+        loadData();
+      } catch (err) {
+        const mensagemErro = getErrorMessage(err);
+        showAlert(mensagemErro, {
           title: 'Erro ao excluir',
           danger: true,
         });
@@ -86,17 +87,17 @@ export default function Categorias() {
         }}
       >
         <h1>Categorias</h1>
-        {!i && (
-          <button className="btn-primary" onClick={() => w()}>
+        {!isVendedor && (
+          <button className="btn-primary" onClick={() => handleOpenForm()}>
             + Nova Categoria
           </button>
         )}
       </div>
-      {h && (
+      {showForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(A) => A.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 560,
               width: '92vw',
@@ -109,9 +110,9 @@ export default function Categorias() {
                 marginBottom: 16,
               }}
             >
-              {p ? 'Editar Categoria' : 'Nova Categoria'}
+              {editingId ? 'Editar Categoria' : 'Nova Categoria'}
             </h3>
-            <form onSubmit={_}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
                 <div
                   className="form-group"
@@ -121,11 +122,11 @@ export default function Categorias() {
                 >
                   <label>Nome *</label>
                   <input
-                    value={g.nome}
-                    onChange={(A) =>
-                      m({
-                        ...g,
-                        nome: A.target.value,
+                    value={form.nome}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        nome: evt.target.value,
                       })
                     }
                     required
@@ -140,11 +141,11 @@ export default function Categorias() {
                 >
                   <label>Descrição</label>
                   <input
-                    value={g.descricao}
-                    onChange={(A) =>
-                      m({
-                        ...g,
-                        descricao: A.target.value,
+                    value={form.descricao}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        descricao: evt.target.value,
                       })
                     }
                   />
@@ -162,14 +163,14 @@ export default function Categorias() {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    y(false);
-                    j(null);
+                    setShowForm(false);
+                    setEditingId(null);
                   }}
                 >
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
-                  {p ? 'Atualizar' : 'Salvar'}
+                  {editingId ? 'Atualizar' : 'Salvar'}
                 </button>
               </div>
             </form>
@@ -188,15 +189,15 @@ export default function Categorias() {
               <tr>
                 <th>Nome</th>
                 <th>Descrição</th>
-                {!i && <th>Ações</th>}
+                {!isVendedor && <th>Ações</th>}
               </tr>
             </thead>
             <tbody>
-              {l.map((A) => (
-                <tr key={A.id}>
-                  <td>{A.nome}</td>
-                  <td>{A.descricao || '-'}</td>
-                  {!i && (
+              {categorias.map((categoria) => (
+                <tr key={categoria.id}>
+                  <td>{categoria.nome}</td>
+                  <td>{categoria.descricao || '-'}</td>
+                  {!isVendedor && (
                     <td
                       style={{
                         display: 'flex',
@@ -209,7 +210,7 @@ export default function Categorias() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => w(A)}
+                        onClick={() => handleOpenForm(categoria)}
                       >
                         Editar
                       </button>
@@ -219,7 +220,7 @@ export default function Categorias() {
                           padding: '4px 10px',
                           fontSize: 12,
                         }}
-                        onClick={() => P(A.id)}
+                        onClick={() => handleDelete(categoria.id)}
                       >
                         Excluir
                       </button>
@@ -229,7 +230,7 @@ export default function Categorias() {
               ))}
             </tbody>
           </table>
-          {l.length === 0 && (
+          {categorias.length === 0 && (
             <p
               style={{
                 textAlign: 'center',

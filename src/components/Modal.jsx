@@ -1,47 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-
+import { useEscapeKey } from '../utils/useEscapeKey';
 function Modal({ modal, onClose }) {
-  const f = useRef(null);
+  const overlayRef = useRef(null);
+  // Esc fecha só este diálogo (topo da pilha), não a tela que está atrás.
+  useEscapeKey(!!modal, () => {
+    if (modal && modal.onCancel) {
+      modal.onCancel();
+    }
+    onClose();
+  });
   if (
     (useEffect(() => {
-      if (modal && !modal.hasInput && f.current) {
-        f.current.focus();
+      if (modal && !modal.hasInput && overlayRef.current) {
+        overlayRef.current.focus();
       }
     }, [modal]),
     !modal)
   )
     return null;
-  const h = () => {
+  const close = () => {
     if (modal.onCancel) {
       modal.onCancel();
     }
     onClose();
   };
-  const y = async () => {
-    const j = modal.hasInput ? (modal.inputValue ?? '') : undefined;
-    if (!(modal.requireInput && !String(j).trim())) {
+  const handleConfirm = async () => {
+    const valorInformado = modal.hasInput ? (modal.inputValue ?? '') : undefined;
+    if (!(modal.requireInput && !String(valorInformado).trim())) {
       onClose();
       if (modal.onConfirm) {
-        await modal.onConfirm(j);
+        await modal.onConfirm(valorInformado);
       }
     }
   };
-  const p = (j) => {
-    if (j.key === 'Enter' && (modal.onConfirm || !modal.hasInput)) {
-      j.preventDefault();
+  const onKey = (evt) => {
+    if (evt.key === 'Enter' && (modal.onConfirm || !modal.hasInput)) {
+      evt.preventDefault();
       if (modal.onConfirm) {
-        y();
+        handleConfirm();
       } else {
         onClose();
       }
     }
-    if (j.key === 'Escape') {
-      h();
-    }
   };
   return (
     <div
-      ref={f}
+      ref={overlayRef}
       tabIndex={-1}
       style={{
         position: 'fixed',
@@ -53,7 +57,7 @@ function Modal({ modal, onClose }) {
         zIndex: 200,
         outline: 'none',
       }}
-      onKeyDown={p}
+      onKeyDown={onKey}
     >
       <div
         className="card"
@@ -92,8 +96,8 @@ function Modal({ modal, onClose }) {
             autoFocus
             type={modal.inputType || 'text'}
             value={modal.inputValue ?? ''}
-            onChange={(j) => modal.setInputValue(j.target.value)}
-            onKeyDown={p}
+            onChange={(evt) => modal.setInputValue(evt.target.value)}
+            onKeyDown={onKey}
             placeholder={modal.placeholder || ''}
             style={{
               width: '100%',
@@ -109,10 +113,10 @@ function Modal({ modal, onClose }) {
               justifyContent: 'center',
             }}
           >
-            <button className="btn-secondary" onClick={h}>
+            <button className="btn-secondary" onClick={close}>
               {modal.cancelLabel || 'Cancelar'}
             </button>
-            <button className={modal.danger ? 'btn-danger' : 'btn-primary'} onClick={y}>
+            <button className={modal.danger ? 'btn-danger' : 'btn-primary'} onClick={handleConfirm}>
               {modal.confirmLabel || 'Confirmar'}
             </button>
           </div>
@@ -125,7 +129,6 @@ function Modal({ modal, onClose }) {
     </div>
   );
 }
-
 function LoadingOverlay({ message }) {
   return message == null ? null : (
     <div
@@ -159,115 +162,139 @@ function LoadingOverlay({ message }) {
     </div>
   );
 }
-
 export function useModal() {
-  const [i, l] = useState(null);
-  const [f, h] = useState(null);
-  const y = useCallback(() => l(null), []);
-  const p = useCallback((v = 'Carregando...') => {
-    var w;
-    var _;
+  const [modal, setModalState] = useState(null);
+  const [loadingMessage, setLoadingMessage] = useState(null);
+  const close = useCallback(() => setModalState(null), []);
+  const showLoading = useCallback((msg = 'Carregando...') => {
+    var elementoAtivo;
+    var funcaoBlur;
     if (typeof document !== 'undefined') {
-      if (!((_ = (w = document.activeElement) == null ? undefined : w.blur) == null)) {
-        _.call(w);
+      if (
+        !(
+          (funcaoBlur = (elementoAtivo = document.activeElement) == null ? undefined : elementoAtivo.blur) ==
+          null
+        )
+      ) {
+        funcaoBlur.call(elementoAtivo);
       }
     }
-    h(v);
+    setLoadingMessage(msg);
   }, []);
-  const j = useCallback(() => h(null), []);
-  const g = useCallback(async (v, w) => {
-    var _;
-    var P;
+  const hideLoading = useCallback(() => setLoadingMessage(null), []);
+  const withLoading = useCallback(async (msg, tarefa) => {
+    var elementoAtivo;
+    var funcaoBlur;
     if (typeof document !== 'undefined') {
-      if (!((P = (_ = document.activeElement) == null ? undefined : _.blur) == null)) {
-        P.call(_);
+      if (
+        !(
+          (funcaoBlur = (elementoAtivo = document.activeElement) == null ? undefined : elementoAtivo.blur) ==
+          null
+        )
+      ) {
+        funcaoBlur.call(elementoAtivo);
       }
     }
-    h(v || 'Carregando...');
+    setLoadingMessage(msg || 'Carregando...');
     try {
-      return await w();
+      return await tarefa();
     } finally {
-      h(null);
+      setLoadingMessage(null);
     }
   }, []);
-  const m = useCallback((v) => {
-    l(
-      (w) =>
-        w && {
-          ...w,
-          inputValue: v,
+  const setInputValue = useCallback((valor) => {
+    setModalState(
+      (modalAtual) =>
+        modalAtual && {
+          ...modalAtual,
+          inputValue: valor,
         },
     );
   }, []);
-  const a = useCallback((v, w = {}) => {
-    var _;
-    var P;
+  const showAlert = useCallback((msg, opts = {}) => {
+    var elementoAtivo;
+    var funcaoBlur;
     if (typeof document !== 'undefined') {
-      if (!((P = (_ = document.activeElement) == null ? undefined : _.blur) == null)) {
-        P.call(_);
+      if (
+        !(
+          (funcaoBlur = (elementoAtivo = document.activeElement) == null ? undefined : elementoAtivo.blur) ==
+          null
+        )
+      ) {
+        funcaoBlur.call(elementoAtivo);
       }
     }
-    l({
-      msg: v,
-      ...w,
+    setModalState({
+      msg,
+      ...opts,
     });
   }, []);
-  const s = useCallback((v, w, _ = {}) => {
-    var P;
-    var k;
+  const askConfirm = useCallback((msg, onConfirm, opts = {}) => {
+    var elementoAtivo;
+    var funcaoBlur;
     if (typeof document !== 'undefined') {
-      if (!((k = (P = document.activeElement) == null ? undefined : P.blur) == null)) {
-        k.call(P);
+      if (
+        !(
+          (funcaoBlur = (elementoAtivo = document.activeElement) == null ? undefined : elementoAtivo.blur) ==
+          null
+        )
+      ) {
+        funcaoBlur.call(elementoAtivo);
       }
     }
-    l({
-      msg: v,
-      onConfirm: w,
-      danger: _.danger ?? true,
-      ..._,
+    setModalState({
+      msg,
+      onConfirm,
+      danger: opts.danger ?? true,
+      ...opts,
     });
   }, []);
-  const d = useCallback(
-    (v, w, _ = {}) => {
-      var P;
-      var k;
+  const askInput = useCallback(
+    (msg, onConfirm, opts = {}) => {
+      var elementoAtivo;
+      var funcaoBlur;
       if (typeof document !== 'undefined') {
-        if (!((k = (P = document.activeElement) == null ? undefined : P.blur) == null)) {
-          k.call(P);
+        if (
+          !(
+            (funcaoBlur =
+              (elementoAtivo = document.activeElement) == null ? undefined : elementoAtivo.blur) == null
+          )
+        ) {
+          funcaoBlur.call(elementoAtivo);
         }
       }
-      l({
-        msg: v,
-        onConfirm: w,
+      setModalState({
+        msg,
+        onConfirm,
         hasInput: true,
-        inputValue: _.defaultValue ?? '',
-        setInputValue: m,
-        requireInput: _.required ?? false,
-        placeholder: _.placeholder,
-        inputType: _.type,
-        confirmLabel: _.confirmLabel,
-        danger: _.danger ?? false,
-        ..._,
+        inputValue: opts.defaultValue ?? '',
+        setInputValue,
+        requireInput: opts.required ?? false,
+        placeholder: opts.placeholder,
+        inputType: opts.type,
+        confirmLabel: opts.confirmLabel,
+        danger: opts.danger ?? false,
+        ...opts,
       });
     },
-    [m],
+    [setInputValue],
   );
-  const u = (
+  const modalEl = (
     <>
-      <Modal modal={i} onClose={y} />
-      <LoadingOverlay message={f} />
+      <Modal modal={modal} onClose={close} />
+      <LoadingOverlay message={loadingMessage} />
     </>
   );
   return {
-    modal: i,
-    setModal: l,
-    showAlert: a,
-    askConfirm: s,
-    askInput: d,
-    close: y,
-    showLoading: p,
-    hideLoading: j,
-    withLoading: g,
-    modalEl: u,
+    modal,
+    setModal: setModalState,
+    showAlert,
+    askConfirm,
+    askInput,
+    close,
+    showLoading,
+    hideLoading,
+    withLoading,
+    modalEl,
   };
 }

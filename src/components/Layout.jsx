@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-
 const MENU_ITEMS = [
   {
     path: '/dashboard',
@@ -57,6 +56,12 @@ const MENU_ITEMS = [
         roles: ['admin', 'gerente', 'caixa'],
       },
       {
+        path: '/caixa',
+        icon: '🏧',
+        label: 'Caixa',
+        roles: ['admin', 'gerente', 'caixa'],
+      },
+      {
         path: '/fechamento',
         icon: '🧾',
         label: 'Fechamento',
@@ -89,80 +94,78 @@ const MENU_ITEMS = [
     roles: ['admin'],
   },
 ];
-
 const MENU_GROUPS_KEY = 'pdv_menu_groups';
-
 export default function Layout({ children, user, onLogout, onOpenPDV }) {
-  const y = useLocation();
-  const [p, j] = useState(true);
-  const g = useNavigate();
-  const [m, a] = useState(0);
-  const [s, d] = useState(() => {
+  const location = useLocation();
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const navigate = useNavigate();
+  const [estoqueBaixoQtd, setEstoqueBaixoQtd] = useState(0);
+  const [gruposAbertos, setGruposAbertos] = useState(() => {
     try {
-      const A = localStorage.getItem(MENU_GROUPS_KEY);
-      return new Set(A ? JSON.parse(A) : ['financeiro']);
+      const gruposSalvos = localStorage.getItem(MENU_GROUPS_KEY);
+      return new Set(gruposSalvos ? JSON.parse(gruposSalvos) : ['financeiro']);
     } catch {
       return new Set(['financeiro']);
     }
   });
   useEffect(() => {
-    const A = () => {
+    const carregarAlertas = () => {
       window.api
         .get('/api/relatorios/estoque-minimo')
-        .then((ee) => a(ee.filter((J) => J.quantidade <= 0).length))
+        .then((itens) => setEstoqueBaixoQtd(itens.filter((item) => item.quantidade <= 0).length))
         .catch(() => {});
     };
-    A();
-    const $ = setInterval(A, 6e4);
-    return () => clearInterval($);
+    carregarAlertas();
+    const intervalo = setInterval(carregarAlertas, 6e4);
+    return () => clearInterval(intervalo);
   }, []);
   useEffect(() => {
-    for (const A of MENU_ITEMS)
-      if (A.children && A.children.some(($) => $.path === y.pathname)) {
-        d(($) => {
-          if ($.has(A.key)) return $;
-          const ee = new Set($);
-          ee.add(A.key);
+    for (const grupo of MENU_ITEMS)
+      if (grupo.children && grupo.children.some((filho) => filho.path === location.pathname)) {
+        setGruposAbertos((anteriores) => {
+          if (anteriores.has(grupo.key)) return anteriores;
+          const novos = new Set(anteriores);
+          novos.add(grupo.key);
           try {
-            localStorage.setItem(MENU_GROUPS_KEY, JSON.stringify([...ee]));
+            localStorage.setItem(MENU_GROUPS_KEY, JSON.stringify([...novos]));
           } catch {}
-          return ee;
+          return novos;
         });
       }
-  }, [y.pathname]);
-  const u = (A) => {
-    d(($) => {
-      const ee = new Set($);
-      if (ee.has(A)) {
-        ee.delete(A);
+  }, [location.pathname]);
+  const alternarGrupo = (chave) => {
+    setGruposAbertos((anteriores) => {
+      const novos = new Set(anteriores);
+      if (novos.has(chave)) {
+        novos.delete(chave);
       } else {
-        ee.add(A);
+        novos.add(chave);
       }
       try {
-        localStorage.setItem(MENU_GROUPS_KEY, JSON.stringify([...ee]));
+        localStorage.setItem(MENU_GROUPS_KEY, JSON.stringify([...novos]));
       } catch {}
-      return ee;
+      return novos;
     });
   };
-  const v = (A) => (A.alertKey === 'estoque' && m > 0 ? m : 0);
-  const w = (A) => !A.roles || A.roles.includes(user.cargo);
-  const _ = (A, $ = 0) => {
-    const ee = y.pathname === A.path;
-    const J = v(A);
+  const getAlert = (item) => (item.alertKey === 'estoque' && estoqueBaixoQtd > 0 ? estoqueBaixoQtd : 0);
+  const podeVer = (item) => !item.roles || item.roles.includes(user.cargo);
+  const renderItem = (item, recuo = 0) => {
+    const ativo = location.pathname === item.path;
+    const alertas = getAlert(item);
     return (
       <Link
-        key={A.path}
-        to={A.path}
+        key={item.path}
+        to={item.path}
         style={{
           display: 'flex',
           alignItems: 'center',
           gap: 10,
           padding: '10px 16px',
-          paddingLeft: 16 + $,
-          color: ee ? 'var(--accent)' : 'var(--text-primary)',
+          paddingLeft: 16 + recuo,
+          color: ativo ? 'var(--accent)' : 'var(--text-primary)',
           textDecoration: 'none',
-          background: ee ? 'rgba(233,69,96,0.1)' : 'transparent',
-          borderLeft: ee ? '3px solid var(--accent)' : '3px solid transparent',
+          background: ativo ? 'rgba(233,69,96,0.1)' : 'transparent',
+          borderLeft: ativo ? '3px solid var(--accent)' : '3px solid transparent',
           fontSize: 14,
           transition: 'all 0.2s',
           position: 'relative',
@@ -174,18 +177,18 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
             flexShrink: 0,
           }}
         >
-          {A.icon}
+          {item.icon}
         </span>
-        {p && (
+        {sidebarOpen && (
           <span
             style={{
               flex: 1,
             }}
           >
-            {A.label}
+            {item.label}
           </span>
         )}
-        {J > 0 && (
+        {alertas > 0 && (
           <span
             style={{
               background: 'var(--danger)',
@@ -199,21 +202,21 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
               flexShrink: 0,
             }}
           >
-            {J}
+            {alertas}
           </span>
         )}
       </Link>
     );
   };
-  const P = (A) => {
-    const ee = {
+  const renderAcao = (item) => {
+    const acao = {
       pdv: onOpenPDV,
-    }[A.actionKey];
-    return ee ? (
+    }[item.actionKey];
+    return acao ? (
       <button
-        key={`action-${A.actionKey}`}
+        key={`action-${item.actionKey}`}
         type="button"
-        onClick={ee}
+        onClick={acao}
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -236,40 +239,40 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
             flexShrink: 0,
           }}
         >
-          {A.icon}
+          {item.icon}
         </span>
-        {p && (
+        {sidebarOpen && (
           <span
             style={{
               flex: 1,
             }}
           >
-            {A.label}
+            {item.label}
           </span>
         )}
       </button>
     ) : null;
   };
-  const k = (A) => {
-    const $ = A.children.filter(w);
-    if ($.length === 0) return null;
-    const ee = s.has(A.key);
-    const J = $.some((z) => z.path === y.pathname);
+  const renderGrupo = (grupo) => {
+    const filhosVisiveis = grupo.children.filter(podeVer);
+    if (filhosVisiveis.length === 0) return null;
+    const aberto = gruposAbertos.has(grupo.key);
+    const grupoAtivo = filhosVisiveis.some((filho) => filho.path === location.pathname);
     return (
-      <div key={A.key}>
+      <div key={grupo.key}>
         <button
           type="button"
-          onClick={() => u(A.key)}
+          onClick={() => alternarGrupo(grupo.key)}
           style={{
             display: 'flex',
             alignItems: 'center',
             gap: 10,
             padding: '10px 16px',
             width: '100%',
-            background: J ? 'rgba(233,69,96,0.05)' : 'transparent',
+            background: grupoAtivo ? 'rgba(233,69,96,0.05)' : 'transparent',
             border: 'none',
             borderLeft: '3px solid transparent',
-            color: J ? 'var(--accent)' : 'var(--text-primary)',
+            color: grupoAtivo ? 'var(--accent)' : 'var(--text-primary)',
             fontSize: 14,
             cursor: 'pointer',
             textAlign: 'left',
@@ -282,9 +285,9 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
               flexShrink: 0,
             }}
           >
-            {A.icon}
+            {grupo.icon}
           </span>
-          {p && (
+          {sidebarOpen && (
             <>
               <span
                 style={{
@@ -292,7 +295,7 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
                   fontWeight: 600,
                 }}
               >
-                {A.label}
+                {grupo.label}
               </span>
               <span
                 style={{
@@ -300,12 +303,12 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
                   opacity: 0.6,
                 }}
               >
-                {ee ? '▾' : '▸'}
+                {aberto ? '▾' : '▸'}
               </span>
             </>
           )}
         </button>
-        {ee && p && <div>{$.map((z) => _(z, 16))}</div>}
+        {aberto && sidebarOpen && <div>{filhosVisiveis.map((filho) => renderItem(filho, 16))}</div>}
       </div>
     );
   };
@@ -319,7 +322,7 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
     >
       <aside
         style={{
-          width: p ? 220 : 60,
+          width: sidebarOpen ? 220 : 60,
           height: '100vh',
           background: 'var(--bg-secondary)',
           borderRight: '1px solid var(--border)',
@@ -339,7 +342,7 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
             justifyContent: 'space-between',
           }}
         >
-          {p && (
+          {sidebarOpen && (
             <span
               style={{
                 fontWeight: 700,
@@ -351,13 +354,13 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
           )}
           <button
             className="btn-secondary"
-            onClick={() => j(!p)}
+            onClick={() => setSidebarOpen(!sidebarOpen)}
             style={{
               minWidth: 32,
               padding: '4px 8px',
             }}
           >
-            {p ? '◀' : '▶'}
+            {sidebarOpen ? '◀' : '▶'}
           </button>
         </div>
         <nav
@@ -367,7 +370,15 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
             overflowY: 'auto',
           }}
         >
-          {MENU_ITEMS.map((A) => (A.children ? k(A) : w(A) ? (A.actionKey ? P(A) : _(A)) : null))}
+          {MENU_ITEMS.map((item) =>
+            item.children
+              ? renderGrupo(item)
+              : podeVer(item)
+                ? item.actionKey
+                  ? renderAcao(item)
+                  : renderItem(item)
+                : null,
+          )}
         </nav>
         <div
           style={{
@@ -378,7 +389,7 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
             gap: 8,
           }}
         >
-          {p && (
+          {sidebarOpen && (
             <span
               style={{
                 fontSize: 12,
@@ -392,13 +403,13 @@ export default function Layout({ children, user, onLogout, onOpenPDV }) {
             className="btn-danger"
             onClick={() => {
               onLogout();
-              g('/');
+              navigate('/');
             }}
             style={{
               fontSize: 13,
             }}
           >
-            {p ? 'Sair' : '🚪'}
+            {sidebarOpen ? 'Sair' : '🚪'}
           </button>
         </div>
       </aside>

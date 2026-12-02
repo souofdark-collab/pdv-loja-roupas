@@ -1,7 +1,7 @@
-export function escapeHtml(i) {
-  return i == null
+export function escapeHtml(valor) {
+  return valor == null
     ? ''
-    : String(i)
+    : String(valor)
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')

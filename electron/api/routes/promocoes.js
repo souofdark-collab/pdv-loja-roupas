@@ -4,9 +4,13 @@ const {
   PromocaoCreateSchema,
   PromocaoUpdateSchema
 } = require('../validation');
+const { promocoesAtivas } = require('../promocoes-util');
+const { makeAuthMiddleware } = require('../auth-middleware');
 
 module.exports = (db) => {
   const router = express.Router();
+  // Mesmos cargos que enxergam o menu Promoções (vendedor só consulta as ativas no PDV).
+  const { requireOperador } = makeAuthMiddleware(db);
 
   router.get('/promocoes', (req, res) => {
     const promocoes = db.select('promocoes').sort((a, b) => new Date(b.inicio || 0) - new Date(a.inicio || 0));
@@ -14,18 +18,11 @@ module.exports = (db) => {
   });
 
   router.get('/promocoes/ativas', (req, res) => {
-    const now = new Date().toISOString();
-    const promocoes = db.select('promocoes').filter(p =>
-      p.ativa === 1 && (!p.inicio || p.inicio <= now) && (!p.fim || p.fim >= now)
-    ).sort((a, b) => a.nome.localeCompare(b.nome));
-    const result = promocoes.map(p => ({
-      ...p,
-      regras: db.select('promocoes_regras').filter(r => r.promocao_id === p.id)
-    }));
-    res.json(result);
+    // Vigência por DATA local, do primeiro ao último dia inclusive (ver promocoes-util).
+    res.json(promocoesAtivas(db).sort((a, b) => a.nome.localeCompare(b.nome)));
   });
 
-  router.post('/promocoes', validate(PromocaoCreateSchema), (req, res) => {
+  router.post('/promocoes', requireOperador, validate(PromocaoCreateSchema), (req, res) => {
     const { nome, tipo, valor, inicio, fim, aplicavel_a, ativa, regras } = req.body;
 
     const run = db.transaction(() => {
@@ -53,7 +50,7 @@ module.exports = (db) => {
     res.json({ id: promocaoId, ...req.body });
   });
 
-  router.put('/promocoes/:id', validate(PromocaoUpdateSchema), (req, res) => {
+  router.put('/promocoes/:id', requireOperador, validate(PromocaoUpdateSchema), (req, res) => {
     const { nome, tipo, valor, inicio, fim, aplicavel_a, ativa, regras } = req.body;
     const id = Number(req.params.id);
 
@@ -89,7 +86,7 @@ module.exports = (db) => {
     res.json({ id, ...req.body });
   });
 
-  router.delete('/promocoes/:id', (req, res) => {
+  router.delete('/promocoes/:id', requireOperador, (req, res) => {
     const id = Number(req.params.id);
     const run = db.transaction(() => {
       const regras = db.select('promocoes_regras').filter(r => r.promocao_id === id);

@@ -1,219 +1,235 @@
 import { useState } from 'react';
 import { exportPDF } from '../utils/pdfExport';
-
 export default function Relatorios() {
-  const [i, l] = useState('vendas');
-  const [f, h] = useState('');
-  const [y, p] = useState('');
-  const j = (() => {
-    const z = new Date();
-    return `${z.getFullYear()}-${String(z.getMonth() + 1).padStart(2, '0')}`;
+  const [tipoRelatorio, setTipoRelatorio] = useState('vendas');
+  const [dataInicio, setDataInicio] = useState('');
+  const [dataFim, setDataFim] = useState('');
+  const mesAtual = (() => {
+    const hoje = new Date();
+    return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
   })();
-  const [g, m] = useState(j);
-  const [a, s] = useState(null);
-  const [d, u] = useState(false);
-  const v = (z) => `R$ ${(Number(z) || 0).toFixed(2)}`;
-  const w = (z) => {
-    const [T, q] = z.split('-').map(Number);
-    const S = `${z}-01`;
-    const E = new Date(T, q, 0).getDate();
-    const I = `${z}-${String(E).padStart(2, '0')}`;
+  const [mesNotas, setMesNotas] = useState(mesAtual);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const formatCurrency = (valor) => `R$ ${(Number(valor) || 0).toFixed(2)}`;
+  const intervaloDoMes = (mesAno) => {
+    const [ano, mes] = mesAno.split('-').map(Number);
+    const inicioMes = `${mesAno}-01`;
+    const ultimoDia = new Date(ano, mes, 0).getDate();
+    const fimMes = `${mesAno}-${String(ultimoDia).padStart(2, '0')}`;
     return {
-      inicio: S,
-      fim: I,
+      inicio: inicioMes,
+      fim: fimMes,
     };
   };
-  const _ = async () => {
-    u(true);
+  const gerarRelatorio = async () => {
+    setLoading(true);
     try {
-      let z;
-      if (i === 'vendas') {
-        const T = new URLSearchParams();
-        if (f) {
-          T.append('inicio', f);
+      let resultado;
+      if (tipoRelatorio === 'vendas') {
+        const params = new URLSearchParams();
+        if (dataInicio) {
+          params.append('inicio', dataInicio);
         }
-        if (y) {
-          T.append('fim', y);
+        if (dataFim) {
+          params.append('fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/vendas?${T}`);
-      } else if (i === 'vendas-canceladas') {
-        const T = new URLSearchParams({
+        resultado = await window.api.get(`/api/relatorios/vendas?${params}`);
+      } else if (tipoRelatorio === 'vendas-canceladas') {
+        const params = new URLSearchParams({
           status: 'cancelada',
         });
-        if (f) {
-          T.append('inicio', f);
+        if (dataInicio) {
+          params.append('inicio', dataInicio);
         }
-        if (y) {
-          T.append('fim', y);
+        if (dataFim) {
+          params.append('fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/vendas?${T}`);
-      } else if (i === 'mais-vendidos') {
-        const T = new URLSearchParams({
+        resultado = await window.api.get(`/api/relatorios/vendas?${params}`);
+      } else if (tipoRelatorio === 'mais-vendidos') {
+        const params = new URLSearchParams({
           tipo: 'mais-vendidos',
         });
-        if (f) {
-          T.append('inicio', f);
+        if (dataInicio) {
+          params.append('inicio', dataInicio);
         }
-        if (y) {
-          T.append('fim', y);
+        if (dataFim) {
+          params.append('fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/produtos?${T}`);
-      } else if (i === 'estoque-valor')
-        z = await window.api.get('/api/relatorios/produtos?tipo=estoque-valor');
-      else if (i === 'por-vendedor') {
-        const T = new URLSearchParams({
+        resultado = await window.api.get(`/api/relatorios/produtos?${params}`);
+      } else if (tipoRelatorio === 'estoque-valor')
+        resultado = await window.api.get('/api/relatorios/produtos?tipo=estoque-valor');
+      else if (tipoRelatorio === 'por-vendedor') {
+        const params = new URLSearchParams({
           tipo: 'por-vendedor',
         });
-        if (f) {
-          T.append('inicio', f);
+        if (dataInicio) {
+          params.append('inicio', dataInicio);
         }
-        if (y) {
-          T.append('fim', y);
+        if (dataFim) {
+          params.append('fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/produtos?${T}`);
-      } else if (i === 'comissoes') {
-        const T = new URLSearchParams();
-        if (f) {
-          T.append('data_inicio', f);
+        resultado = await window.api.get(`/api/relatorios/produtos?${params}`);
+      } else if (tipoRelatorio === 'comissoes') {
+        const params = new URLSearchParams();
+        if (dataInicio) {
+          params.append('data_inicio', dataInicio);
         }
-        if (y) {
-          T.append('data_fim', y);
+        if (dataFim) {
+          params.append('data_fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/comissoes?${T}`);
-      } else if (i === 'margem-lucro') {
-        const T = new URLSearchParams();
-        if (f) {
-          T.append('data_inicio', f);
+        resultado = await window.api.get(`/api/relatorios/comissoes?${params}`);
+      } else if (tipoRelatorio === 'margem-lucro') {
+        const params = new URLSearchParams();
+        if (dataInicio) {
+          params.append('data_inicio', dataInicio);
         }
-        if (y) {
-          T.append('data_fim', y);
+        if (dataFim) {
+          params.append('data_fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/margem-lucro?${T}`);
-      } else if (i === 'ranking-clientes') {
-        const T = new URLSearchParams();
-        if (f) {
-          T.append('data_inicio', f);
+        resultado = await window.api.get(`/api/relatorios/margem-lucro?${params}`);
+      } else if (tipoRelatorio === 'ranking-clientes') {
+        const params = new URLSearchParams();
+        if (dataInicio) {
+          params.append('data_inicio', dataInicio);
         }
-        if (y) {
-          T.append('data_fim', y);
+        if (dataFim) {
+          params.append('data_fim', dataFim);
         }
-        z = await window.api.get(`/api/relatorios/ranking-clientes?${T}`);
-      } else if (i === 'giro-estoque') z = await window.api.get('/api/relatorios/giro-estoque?dias=30');
-      else if (i === 'comparativo-mensal') z = await window.api.get('/api/relatorios/comparativo-mensal');
-      else if (i === 'notas-fiscais') {
-        const { inicio, fim } = w(g);
-        const S = new URLSearchParams({
+        resultado = await window.api.get(`/api/relatorios/ranking-clientes?${params}`);
+      } else if (tipoRelatorio === 'giro-estoque')
+        resultado = await window.api.get('/api/relatorios/giro-estoque?dias=30');
+      else if (tipoRelatorio === 'comparativo-mensal')
+        resultado = await window.api.get('/api/relatorios/comparativo-mensal');
+      else if (tipoRelatorio === 'notas-fiscais') {
+        const { inicio, fim } = intervaloDoMes(mesNotas);
+        const params = new URLSearchParams({
           inicio,
           fim,
         });
-        z = await window.api.get(`/api/relatorios/notas-fiscais?${S}`);
+        resultado = await window.api.get(`/api/relatorios/notas-fiscais?${params}`);
       }
-      s(z);
-    } catch (z) {
-      console.error(z);
+      setData(resultado);
+    } catch (err) {
+      console.error(err);
     }
-    u(false);
+    setLoading(false);
   };
-  const P = () => {
-    if (!a) return;
-    let z;
-    let T;
-    let q;
-    if (i === 'vendas' && a.vendas) {
-      q = 'Relatório de Vendas por Período';
-      z = ['#', 'Data', 'Cliente', 'Vendedor', 'Pagamento', 'Total'];
-      T = a.vendas.map((E) => [
-        E.id,
-        new Date(E.data).toLocaleString('pt-BR'),
-        E.cliente_nome || '-',
-        E.vendedor_nome || E.usuario_nome || '-',
-        E.forma_pagamento,
-        v(E.total),
+  const exportToPDF = () => {
+    if (!data) return;
+    let cabecalhos;
+    let linhas;
+    let titulo;
+    if (tipoRelatorio === 'vendas' && data.vendas) {
+      titulo = 'Relatório de Vendas por Período';
+      cabecalhos = ['#', 'Data', 'Cliente', 'Vendedor', 'Pagamento', 'Total'];
+      linhas = data.vendas.map((venda) => [
+        venda.id,
+        new Date(venda.data).toLocaleString('pt-BR'),
+        venda.cliente_nome || '-',
+        venda.vendedor_nome || venda.usuario_nome || '-',
+        venda.forma_pagamento,
+        formatCurrency(venda.total),
       ]);
     } else {
-      if (i === 'vendas-canceladas' && a.vendas) {
-        q = 'Relatório de Vendas Canceladas';
-        z = ['#', 'Data', 'Cliente', 'Status', 'Motivo', 'Total'];
-        T = a.vendas.map((E) => [
-          E.id,
-          new Date(E.data).toLocaleString('pt-BR'),
-          E.cliente_nome || '-',
-          E.status === 'devolvida' ? 'Devolvida' : 'Cancelada',
-          E.motivo_cancelamento || '-',
-          v(E.total),
+      if (tipoRelatorio === 'vendas-canceladas' && data.vendas) {
+        titulo = 'Relatório de Vendas Canceladas';
+        cabecalhos = ['#', 'Data', 'Cliente', 'Status', 'Motivo', 'Total'];
+        linhas = data.vendas.map((venda) => [
+          venda.id,
+          new Date(venda.data).toLocaleString('pt-BR'),
+          venda.cliente_nome || '-',
+          venda.status === 'devolvida' ? 'Devolvida' : 'Cancelada',
+          venda.motivo_cancelamento || '-',
+          formatCurrency(venda.total),
         ]);
       } else {
-        if (i === 'mais-vendidos' && a.length) {
-          q = 'Produtos Mais Vendidos';
-          z = ['Produto', 'Categoria', 'Qtd Vendida', 'Total'];
-          T = a.map((E) => [E.nome, E.categoria || '-', E.qtd_vendida, v(E.total)]);
+        if (tipoRelatorio === 'mais-vendidos' && data.length) {
+          titulo = 'Produtos Mais Vendidos';
+          cabecalhos = ['Produto', 'Categoria', 'Qtd Vendida', 'Total'];
+          linhas = data.map((produto) => [
+            produto.nome,
+            produto.categoria || '-',
+            produto.qtd_vendida,
+            formatCurrency(produto.total),
+          ]);
         } else {
-          if (i === 'estoque-valor' && a.length) {
-            q = 'Valor em Estoque';
-            z = ['Produto', 'Categoria', 'Qtd', 'Valor Venda', 'Valor Custo'];
-            T = a.map((E) => [E.nome, E.categoria || '-', E.qtd_total, v(E.valor_venda), v(E.valor_custo)]);
+          if (tipoRelatorio === 'estoque-valor' && data.length) {
+            titulo = 'Valor em Estoque';
+            cabecalhos = ['Produto', 'Categoria', 'Qtd', 'Valor Venda', 'Valor Custo'];
+            linhas = data.map((produto) => [
+              produto.nome,
+              produto.categoria || '-',
+              produto.qtd_total,
+              formatCurrency(produto.valor_venda),
+              formatCurrency(produto.valor_custo),
+            ]);
           } else {
-            if (i === 'por-vendedor' && a.length) {
-              q = 'Vendas por Vendedor';
-              z = ['Vendedor', 'Qtd Vendas', 'Total'];
-              T = a.map((E) => [E.nome, E.qtd_vendas, v(E.total)]);
+            if (tipoRelatorio === 'por-vendedor' && data.length) {
+              titulo = 'Vendas por Vendedor';
+              cabecalhos = ['Vendedor', 'Qtd Vendas', 'Total'];
+              linhas = data.map((vendedor) => [
+                vendedor.nome,
+                vendedor.qtd_vendas,
+                formatCurrency(vendedor.total),
+              ]);
             } else {
-              if (i === 'comissoes' && a.length) {
-                q = 'Relatório de Comissões';
-                z = ['Vendedor', 'Comissão %', 'Qtd Vendas', 'Total Vendas', 'Comissão R$'];
-                T = a.map((E) => [
-                  E.nome,
-                  `${E.comissao_pct}%`,
-                  E.qtd_vendas,
-                  v(E.total_vendas),
-                  v(E.comissao_valor),
+              if (tipoRelatorio === 'comissoes' && data.length) {
+                titulo = 'Relatório de Comissões';
+                cabecalhos = ['Vendedor', 'Comissão %', 'Qtd Vendas', 'Total Vendas', 'Comissão R$'];
+                linhas = data.map((vendedor) => [
+                  vendedor.nome,
+                  `${vendedor.comissao_pct}%`,
+                  vendedor.qtd_vendas,
+                  formatCurrency(vendedor.total_vendas),
+                  formatCurrency(vendedor.comissao_valor),
                 ]);
               } else {
-                if (i === 'margem-lucro' && Array.isArray(a) && a.length) {
-                  q = 'Margem de Lucro por Produto';
-                  z = ['Produto', 'Qtd', 'Receita', 'Custo', 'Lucro', 'Margem %'];
-                  T = a.map((E) => [
-                    E.nome,
-                    E.qtd,
-                    v(E.receita),
-                    v(E.custo),
-                    v(E.lucro),
-                    `${E.margem_pct.toFixed(1)}%`,
+                if (tipoRelatorio === 'margem-lucro' && Array.isArray(data) && data.length) {
+                  titulo = 'Margem de Lucro por Produto';
+                  cabecalhos = ['Produto', 'Qtd', 'Receita', 'Custo', 'Lucro', 'Margem %'];
+                  linhas = data.map((produto) => [
+                    produto.nome,
+                    produto.qtd,
+                    formatCurrency(produto.receita),
+                    formatCurrency(produto.custo),
+                    formatCurrency(produto.lucro),
+                    `${produto.margem_pct.toFixed(1)}%`,
                   ]);
                 } else {
-                  if (i === 'ranking-clientes' && Array.isArray(a) && a.length) {
-                    q = 'Ranking de Clientes';
-                    z = ['#', 'Cliente', 'Telefone', 'Compras', 'Ticket Médio', 'Total Gasto'];
-                    T = a.map((E, I) => [
-                      I + 1,
-                      E.nome,
-                      E.telefone || '-',
-                      E.qtd_compras,
-                      v(E.ticket_medio),
-                      v(E.total_gasto),
+                  if (tipoRelatorio === 'ranking-clientes' && Array.isArray(data) && data.length) {
+                    titulo = 'Ranking de Clientes';
+                    cabecalhos = ['#', 'Cliente', 'Telefone', 'Compras', 'Ticket Médio', 'Total Gasto'];
+                    linhas = data.map((cliente, idx) => [
+                      idx + 1,
+                      cliente.nome,
+                      cliente.telefone || '-',
+                      cliente.qtd_compras,
+                      formatCurrency(cliente.ticket_medio),
+                      formatCurrency(cliente.total_gasto),
                     ]);
                   } else {
-                    if (i === 'giro-estoque' && a.produtos) {
-                      q = `Giro de Estoque — ${a.dias} dias`;
-                      z = ['Produto', 'Estoque Atual', 'Vendido', 'Média Diária', 'Dias Restantes'];
-                      T = a.produtos.map((E) => [
-                        E.nome,
-                        E.estoque_atual,
-                        E.vendido_periodo,
-                        E.media_diaria,
-                        E.dias_restantes === null ? '—' : `${E.dias_restantes}`,
+                    if (tipoRelatorio === 'giro-estoque' && data.produtos) {
+                      titulo = `Giro de Estoque — ${data.dias} dias`;
+                      cabecalhos = ['Produto', 'Estoque Atual', 'Vendido', 'Média Diária', 'Dias Restantes'];
+                      linhas = data.produtos.map((produto) => [
+                        produto.nome,
+                        produto.estoque_atual,
+                        produto.vendido_periodo,
+                        produto.media_diaria,
+                        produto.dias_restantes === null ? '—' : `${produto.dias_restantes}`,
                       ]);
                     } else {
-                      if (i === 'notas-fiscais' && a.notas) {
-                        q = `Saída de Notas Fiscais — ${g}`;
-                        z = ['Nº', 'Série', 'Data', 'Cliente', 'Venda', 'Valor'];
-                        T = a.notas.map((E) => [
-                          E.numero ?? '-',
-                          E.serie ?? '-',
-                          E.data ? new Date(E.data).toLocaleDateString('pt-BR') : '-',
-                          E.cliente_nome || 'Consumidor',
-                          `#${E.venda_id}`,
-                          v(E.valor),
+                      if (tipoRelatorio === 'notas-fiscais' && data.notas) {
+                        titulo = `Saída de Notas Fiscais — ${mesNotas}`;
+                        cabecalhos = ['Nº', 'Série', 'Data', 'Cliente', 'Venda', 'Valor'];
+                        linhas = data.notas.map((nota) => [
+                          nota.numero ?? '-',
+                          nota.serie ?? '-',
+                          nota.data ? new Date(nota.data).toLocaleDateString('pt-BR') : '-',
+                          nota.cliente_nome || 'Consumidor',
+                          `#${nota.venda_id}`,
+                          formatCurrency(nota.valor),
                         ]);
                       }
                     }
@@ -225,153 +241,178 @@ export default function Relatorios() {
         }
       }
     }
-    const S = a.resumo
-      ? `Total Geral: ${v(a.resumo.total_geral != null ? a.resumo.total_geral : a.resumo.valor_total)}`
-      : `${T.length} registros`;
+    const rodape = data.resumo
+      ? `Total Geral: ${formatCurrency(data.resumo.total_geral != null ? data.resumo.total_geral : data.resumo.valor_total)}`
+      : `${linhas.length} registros`;
     exportPDF({
-      title: q,
-      headers: z,
-      data: T,
-      footer: S,
-      filename: `relatorio-${i}-${new Date().toISOString().split('T')[0]}.pdf`,
+      title: titulo,
+      headers: cabecalhos,
+      data: linhas,
+      footer: rodape,
+      filename: `relatorio-${tipoRelatorio}-${new Date().toISOString().split('T')[0]}.pdf`,
     });
   };
-  const k = (z) => {
-    const T = String(z ?? '');
-    return T.includes(',') ||
-      T.includes('"') ||
-      T.includes(`
+  const escapeCSV = (valor) => {
+    const texto = String(valor ?? '');
+    return texto.includes(',') ||
+      texto.includes('"') ||
+      texto.includes(`
 `)
-      ? '"' + T.replace(/"/g, '""') + '"'
-      : T;
+      ? '"' + texto.replace(/"/g, '""') + '"'
+      : texto;
   };
-  const A = () => {
-    if (!a) return;
-    let z = '';
-    if (i === 'vendas' && a.vendas) {
-      z = `ID,Data,Cliente,Vendedor,Pagamento,Total
+  const exportCSV = () => {
+    if (!data) return;
+    let csv = '';
+    if (tipoRelatorio === 'vendas' && data.vendas) {
+      csv = `ID,Data,Cliente,Vendedor,Pagamento,Total
 `;
-      a.vendas.forEach((E) => {
-        z +=
+      data.vendas.forEach((venda) => {
+        csv +=
           [
-            E.id,
-            new Date(E.data).toLocaleString('pt-BR'),
-            E.cliente_nome || '-',
-            E.vendedor_nome || E.usuario_nome || '-',
-            E.forma_pagamento,
-            E.total,
+            venda.id,
+            new Date(venda.data).toLocaleString('pt-BR'),
+            venda.cliente_nome || '-',
+            venda.vendedor_nome || venda.usuario_nome || '-',
+            venda.forma_pagamento,
+            venda.total,
           ]
-            .map(k)
+            .map(escapeCSV)
             .join(',') +
           `
 `;
       });
     } else {
-      if (i === 'vendas-canceladas' && a.vendas) {
-        z = `ID,Data,Cliente,Status,Motivo,Total
+      if (tipoRelatorio === 'vendas-canceladas' && data.vendas) {
+        csv = `ID,Data,Cliente,Status,Motivo,Total
 `;
-        a.vendas.forEach((E) => {
-          z +=
+        data.vendas.forEach((venda) => {
+          csv +=
             [
-              E.id,
-              new Date(E.data).toLocaleString('pt-BR'),
-              E.cliente_nome || '-',
-              E.status === 'devolvida' ? 'Devolvida' : 'Cancelada',
-              E.motivo_cancelamento || '-',
-              E.total,
+              venda.id,
+              new Date(venda.data).toLocaleString('pt-BR'),
+              venda.cliente_nome || '-',
+              venda.status === 'devolvida' ? 'Devolvida' : 'Cancelada',
+              venda.motivo_cancelamento || '-',
+              venda.total,
             ]
-              .map(k)
+              .map(escapeCSV)
               .join(',') +
             `
 `;
         });
       } else {
-        if (i === 'mais-vendidos' && a.length) {
-          z = `Produto,Categoria,Qtd Vendida,Total
+        if (tipoRelatorio === 'mais-vendidos' && data.length) {
+          csv = `Produto,Categoria,Qtd Vendida,Total
 `;
-          a.forEach((E) => {
-            z +=
-              [E.nome, E.categoria || '-', E.qtd_vendida, E.total].map(k).join(',') +
+          data.forEach((produto) => {
+            csv +=
+              [produto.nome, produto.categoria || '-', produto.qtd_vendida, produto.total]
+                .map(escapeCSV)
+                .join(',') +
               `
 `;
           });
         } else {
-          if (i === 'estoque-valor' && a.length) {
-            z = `Produto,Categoria,Qtd Total,Valor Venda,Valor Custo
+          if (tipoRelatorio === 'estoque-valor' && data.length) {
+            csv = `Produto,Categoria,Qtd Total,Valor Venda,Valor Custo
 `;
-            a.forEach((E) => {
-              z +=
-                [E.nome, E.categoria || '-', E.qtd_total, E.valor_venda, E.valor_custo].map(k).join(',') +
+            data.forEach((produto) => {
+              csv +=
+                [
+                  produto.nome,
+                  produto.categoria || '-',
+                  produto.qtd_total,
+                  produto.valor_venda,
+                  produto.valor_custo,
+                ]
+                  .map(escapeCSV)
+                  .join(',') +
                 `
 `;
             });
           } else {
-            if (i === 'por-vendedor' && a.length) {
-              z = `Vendedor,Qtd Vendas,Total
+            if (tipoRelatorio === 'por-vendedor' && data.length) {
+              csv = `Vendedor,Qtd Vendas,Total
 `;
-              a.forEach((E) => {
-                z +=
-                  [E.nome, E.qtd_vendas, E.total].map(k).join(',') +
+              data.forEach((vendedor) => {
+                csv +=
+                  [vendedor.nome, vendedor.qtd_vendas, vendedor.total].map(escapeCSV).join(',') +
                   `
 `;
               });
             } else {
-              if (i === 'margem-lucro' && Array.isArray(a)) {
-                z = `Produto,Qtd,Receita,Custo,Lucro,Margem %
+              if (tipoRelatorio === 'margem-lucro' && Array.isArray(data)) {
+                csv = `Produto,Qtd,Receita,Custo,Lucro,Margem %
 `;
-                a.forEach((E) => {
-                  z +=
-                    [E.nome, E.qtd, E.receita, E.custo, E.lucro, E.margem_pct.toFixed(2)].map(k).join(',') +
+                data.forEach((produto) => {
+                  csv +=
+                    [
+                      produto.nome,
+                      produto.qtd,
+                      produto.receita,
+                      produto.custo,
+                      produto.lucro,
+                      produto.margem_pct.toFixed(2),
+                    ]
+                      .map(escapeCSV)
+                      .join(',') +
                     `
 `;
                 });
               } else {
-                if (i === 'ranking-clientes' && Array.isArray(a)) {
-                  z = `Cliente,Telefone,Compras,Ticket Médio,Total Gasto,Última Compra
+                if (tipoRelatorio === 'ranking-clientes' && Array.isArray(data)) {
+                  csv = `Cliente,Telefone,Compras,Ticket Médio,Total Gasto,Última Compra
 `;
-                  a.forEach((E) => {
-                    z +=
+                  data.forEach((cliente) => {
+                    csv +=
                       [
-                        E.nome,
-                        E.telefone || '',
-                        E.qtd_compras,
-                        E.ticket_medio.toFixed(2),
-                        E.total_gasto.toFixed(2),
-                        E.ultima_compra || '',
+                        cliente.nome,
+                        cliente.telefone || '',
+                        cliente.qtd_compras,
+                        cliente.ticket_medio.toFixed(2),
+                        cliente.total_gasto.toFixed(2),
+                        cliente.ultima_compra || '',
                       ]
-                        .map(k)
+                        .map(escapeCSV)
                         .join(',') +
                       `
 `;
                   });
                 } else {
-                  if (i === 'giro-estoque' && a.produtos) {
-                    z = `Produto,Estoque Atual,Vendido,Média Diária,Dias Restantes
+                  if (tipoRelatorio === 'giro-estoque' && data.produtos) {
+                    csv = `Produto,Estoque Atual,Vendido,Média Diária,Dias Restantes
 `;
-                    a.produtos.forEach((E) => {
-                      z +=
-                        [E.nome, E.estoque_atual, E.vendido_periodo, E.media_diaria, E.dias_restantes ?? '']
-                          .map(k)
+                    data.produtos.forEach((produto) => {
+                      csv +=
+                        [
+                          produto.nome,
+                          produto.estoque_atual,
+                          produto.vendido_periodo,
+                          produto.media_diaria,
+                          produto.dias_restantes ?? '',
+                        ]
+                          .map(escapeCSV)
                           .join(',') +
                         `
 `;
                     });
                   } else {
-                    if (i === 'notas-fiscais' && a.notas) {
-                      z = `Numero,Serie,Chave,Data,Cliente,Venda,Valor
+                    if (tipoRelatorio === 'notas-fiscais' && data.notas) {
+                      csv = `Numero,Serie,Chave,Data,Cliente,Venda,Valor
 `;
-                      a.notas.forEach((E) => {
-                        z +=
+                      data.notas.forEach((nota) => {
+                        csv +=
                           [
-                            E.numero ?? '',
-                            E.serie ?? '',
-                            E.chave || '',
-                            E.data ? new Date(E.data).toLocaleDateString('pt-BR') : '',
-                            E.cliente_nome || 'Consumidor',
-                            E.venda_id,
-                            E.valor,
+                            nota.numero ?? '',
+                            nota.serie ?? '',
+                            nota.chave || '',
+                            nota.data ? new Date(nota.data).toLocaleDateString('pt-BR') : '',
+                            nota.cliente_nome || 'Consumidor',
+                            nota.venda_id,
+                            nota.valor,
                           ]
-                            .map(k)
+                            .map(escapeCSV)
                             .join(',') +
                           `
 `;
@@ -385,138 +426,154 @@ export default function Relatorios() {
         }
       }
     }
-    const T = new Blob([z], {
+    const blob = new Blob([csv], {
       type: 'text/csv',
     });
-    const q = URL.createObjectURL(T);
-    const S = document.createElement('a');
-    S.href = q;
-    S.download = `relatorio-${i}-${new Date().toISOString().split('T')[0]}.csv`;
-    S.click();
-    URL.revokeObjectURL(q);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `relatorio-${tipoRelatorio}-${new Date().toISOString().split('T')[0]}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
-  const $ = (z) =>
-    String(z ?? '')
+  const escXml = (valor) =>
+    String(valor ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;');
-  const ee = () => {
-    let z = '';
-    let T = [];
-    let q = [];
-    if (i === 'vendas' && a != null && a.vendas) {
-      z = 'Vendas por Período';
-      T = ['ID', 'Data', 'Cliente', 'Vendedor', 'Pagamento', 'Total'];
-      q = a.vendas.map((S) => [
-        S.id,
-        new Date(S.data).toLocaleString('pt-BR'),
-        S.cliente_nome || '-',
-        S.vendedor_nome || S.usuario_nome || '-',
-        S.forma_pagamento,
-        Number(S.total).toFixed(2),
+  const buildReportRows = () => {
+    let titulo = '';
+    let cabecalhos = [];
+    let linhas = [];
+    if (tipoRelatorio === 'vendas' && data != null && data.vendas) {
+      titulo = 'Vendas por Período';
+      cabecalhos = ['ID', 'Data', 'Cliente', 'Vendedor', 'Pagamento', 'Total'];
+      linhas = data.vendas.map((venda) => [
+        venda.id,
+        new Date(venda.data).toLocaleString('pt-BR'),
+        venda.cliente_nome || '-',
+        venda.vendedor_nome || venda.usuario_nome || '-',
+        venda.forma_pagamento,
+        Number(venda.total).toFixed(2),
       ]);
     } else {
-      if (i === 'vendas-canceladas' && a != null && a.vendas) {
-        z = 'Vendas Canceladas';
-        T = ['ID', 'Data', 'Cliente', 'Status', 'Motivo', 'Total'];
-        q = a.vendas.map((S) => [
-          S.id,
-          new Date(S.data).toLocaleString('pt-BR'),
-          S.cliente_nome || '-',
-          S.status === 'devolvida' ? 'Devolvida' : 'Cancelada',
-          S.motivo_cancelamento || '-',
-          Number(S.total).toFixed(2),
+      if (tipoRelatorio === 'vendas-canceladas' && data != null && data.vendas) {
+        titulo = 'Vendas Canceladas';
+        cabecalhos = ['ID', 'Data', 'Cliente', 'Status', 'Motivo', 'Total'];
+        linhas = data.vendas.map((venda) => [
+          venda.id,
+          new Date(venda.data).toLocaleString('pt-BR'),
+          venda.cliente_nome || '-',
+          venda.status === 'devolvida' ? 'Devolvida' : 'Cancelada',
+          venda.motivo_cancelamento || '-',
+          Number(venda.total).toFixed(2),
         ]);
       } else {
-        if (i === 'mais-vendidos' && a != null && a.length) {
-          z = 'Mais Vendidos';
-          T = ['Produto', 'Categoria', 'Qtd Vendida', 'Total'];
-          q = a.map((S) => [S.nome, S.categoria || '-', S.qtd_vendida, Number(S.total).toFixed(2)]);
+        if (tipoRelatorio === 'mais-vendidos' && data != null && data.length) {
+          titulo = 'Mais Vendidos';
+          cabecalhos = ['Produto', 'Categoria', 'Qtd Vendida', 'Total'];
+          linhas = data.map((produto) => [
+            produto.nome,
+            produto.categoria || '-',
+            produto.qtd_vendida,
+            Number(produto.total).toFixed(2),
+          ]);
         } else {
-          if (i === 'estoque-valor' && a != null && a.length) {
-            z = 'Valor em Estoque';
-            T = ['Produto', 'Categoria', 'Qtd Total', 'Valor Venda', 'Valor Custo'];
-            q = a.map((S) => [
-              S.nome,
-              S.categoria || '-',
-              S.qtd_total,
-              Number(S.valor_venda).toFixed(2),
-              Number(S.valor_custo).toFixed(2),
+          if (tipoRelatorio === 'estoque-valor' && data != null && data.length) {
+            titulo = 'Valor em Estoque';
+            cabecalhos = ['Produto', 'Categoria', 'Qtd Total', 'Valor Venda', 'Valor Custo'];
+            linhas = data.map((produto) => [
+              produto.nome,
+              produto.categoria || '-',
+              produto.qtd_total,
+              Number(produto.valor_venda).toFixed(2),
+              Number(produto.valor_custo).toFixed(2),
             ]);
           } else {
-            if (i === 'por-vendedor' && a != null && a.length) {
-              z = 'Vendas por Vendedor';
-              T = ['Vendedor', 'Qtd Vendas', 'Total'];
-              q = a.map((S) => [S.nome, S.qtd_vendas, Number(S.total).toFixed(2)]);
+            if (tipoRelatorio === 'por-vendedor' && data != null && data.length) {
+              titulo = 'Vendas por Vendedor';
+              cabecalhos = ['Vendedor', 'Qtd Vendas', 'Total'];
+              linhas = data.map((vendedor) => [
+                vendedor.nome,
+                vendedor.qtd_vendas,
+                Number(vendedor.total).toFixed(2),
+              ]);
             } else {
-              if (i === 'comissoes' && a != null && a.length) {
-                z = 'Comissões por Vendedor';
-                T = ['Vendedor', 'Comissão %', 'Qtd Vendas', 'Total Vendas', 'Comissão R$'];
-                q = a.map((S) => [
-                  S.nome,
-                  S.comissao_pct,
-                  S.qtd_vendas,
-                  Number(S.total_vendas).toFixed(2),
-                  Number(S.comissao_valor).toFixed(2),
+              if (tipoRelatorio === 'comissoes' && data != null && data.length) {
+                titulo = 'Comissões por Vendedor';
+                cabecalhos = ['Vendedor', 'Comissão %', 'Qtd Vendas', 'Total Vendas', 'Comissão R$'];
+                linhas = data.map((vendedor) => [
+                  vendedor.nome,
+                  vendedor.comissao_pct,
+                  vendedor.qtd_vendas,
+                  Number(vendedor.total_vendas).toFixed(2),
+                  Number(vendedor.comissao_valor).toFixed(2),
                 ]);
               } else {
-                if (i === 'margem-lucro' && Array.isArray(a)) {
-                  z = 'Margem de Lucro';
-                  T = ['Produto', 'Qtd', 'Receita', 'Custo', 'Lucro', 'Margem %'];
-                  q = a.map((S) => [
-                    S.nome,
-                    S.qtd,
-                    Number(S.receita).toFixed(2),
-                    Number(S.custo).toFixed(2),
-                    Number(S.lucro).toFixed(2),
-                    Number(S.margem_pct).toFixed(2),
+                if (tipoRelatorio === 'margem-lucro' && Array.isArray(data)) {
+                  titulo = 'Margem de Lucro';
+                  cabecalhos = ['Produto', 'Qtd', 'Receita', 'Custo', 'Lucro', 'Margem %'];
+                  linhas = data.map((produto) => [
+                    produto.nome,
+                    produto.qtd,
+                    Number(produto.receita).toFixed(2),
+                    Number(produto.custo).toFixed(2),
+                    Number(produto.lucro).toFixed(2),
+                    Number(produto.margem_pct).toFixed(2),
                   ]);
                 } else {
-                  if (i === 'ranking-clientes' && Array.isArray(a)) {
-                    z = 'Ranking de Clientes';
-                    T = ['Cliente', 'Telefone', 'Compras', 'Ticket Médio', 'Total Gasto', 'Última Compra'];
-                    q = a.map((S) => [
-                      S.nome,
-                      S.telefone || '',
-                      S.qtd_compras,
-                      Number(S.ticket_medio).toFixed(2),
-                      Number(S.total_gasto).toFixed(2),
-                      S.ultima_compra || '',
+                  if (tipoRelatorio === 'ranking-clientes' && Array.isArray(data)) {
+                    titulo = 'Ranking de Clientes';
+                    cabecalhos = [
+                      'Cliente',
+                      'Telefone',
+                      'Compras',
+                      'Ticket Médio',
+                      'Total Gasto',
+                      'Última Compra',
+                    ];
+                    linhas = data.map((cliente) => [
+                      cliente.nome,
+                      cliente.telefone || '',
+                      cliente.qtd_compras,
+                      Number(cliente.ticket_medio).toFixed(2),
+                      Number(cliente.total_gasto).toFixed(2),
+                      cliente.ultima_compra || '',
                     ]);
                   } else {
-                    if (i === 'giro-estoque' && a != null && a.produtos) {
-                      z = `Giro de Estoque (${a.dias} dias)`;
-                      T = ['Produto', 'Estoque Atual', 'Vendido', 'Média Diária', 'Dias Restantes'];
-                      q = a.produtos.map((S) => [
-                        S.nome,
-                        S.estoque_atual,
-                        S.vendido_periodo,
-                        S.media_diaria,
-                        S.dias_restantes ?? '',
+                    if (tipoRelatorio === 'giro-estoque' && data != null && data.produtos) {
+                      titulo = `Giro de Estoque (${data.dias} dias)`;
+                      cabecalhos = ['Produto', 'Estoque Atual', 'Vendido', 'Média Diária', 'Dias Restantes'];
+                      linhas = data.produtos.map((produto) => [
+                        produto.nome,
+                        produto.estoque_atual,
+                        produto.vendido_periodo,
+                        produto.media_diaria,
+                        produto.dias_restantes ?? '',
                       ]);
                     } else {
-                      if (i === 'notas-fiscais' && a != null && a.notas) {
-                        z = `Saída de Notas Fiscais (${g})`;
-                        T = ['Número', 'Série', 'Chave', 'Data', 'Cliente', 'Venda', 'Valor'];
-                        q = a.notas.map((S) => [
-                          S.numero ?? '',
-                          S.serie ?? '',
-                          S.chave || '',
-                          S.data ? new Date(S.data).toLocaleDateString('pt-BR') : '',
-                          S.cliente_nome || 'Consumidor',
-                          S.venda_id,
-                          Number(S.valor).toFixed(2),
+                      if (tipoRelatorio === 'notas-fiscais' && data != null && data.notas) {
+                        titulo = `Saída de Notas Fiscais (${mesNotas})`;
+                        cabecalhos = ['Número', 'Série', 'Chave', 'Data', 'Cliente', 'Venda', 'Valor'];
+                        linhas = data.notas.map((nota) => [
+                          nota.numero ?? '',
+                          nota.serie ?? '',
+                          nota.chave || '',
+                          nota.data ? new Date(nota.data).toLocaleDateString('pt-BR') : '',
+                          nota.cliente_nome || 'Consumidor',
+                          nota.venda_id,
+                          Number(nota.valor).toFixed(2),
                         ]);
                       } else {
-                        if (i === 'comparativo-mensal' && Array.isArray(a)) {
-                          z = 'Comparativo Mensal';
-                          T = ['Mês', 'Qtd Vendas', 'Receita', 'Ticket Médio'];
-                          q = a.map((S) => [
-                            S.mes,
-                            S.qtd_vendas,
-                            Number(S.receita).toFixed(2),
-                            Number(S.ticket_medio).toFixed(2),
+                        if (tipoRelatorio === 'comparativo-mensal' && Array.isArray(data)) {
+                          titulo = 'Comparativo Mensal';
+                          cabecalhos = ['Mês', 'Qtd Vendas', 'Receita', 'Ticket Médio'];
+                          linhas = data.map((mesComparado) => [
+                            mesComparado.mes,
+                            mesComparado.qtd_vendas,
+                            Number(mesComparado.receita).toFixed(2),
+                            Number(mesComparado.ticket_medio).toFixed(2),
                           ]);
                         }
                       }
@@ -530,49 +587,50 @@ export default function Relatorios() {
       }
     }
     return {
-      title: z,
-      headers: T,
-      rows: q,
+      title: titulo,
+      headers: cabecalhos,
+      rows: linhas,
     };
   };
-  const J = () => {
-    if (!a) return;
-    const { title, headers, rows } = ee();
+  const exportXLSX = () => {
+    if (!data) return;
+    const { title, headers, rows } = buildReportRows();
     if (!headers.length) return;
-    const S = (ie) => typeof ie == 'number' || (typeof ie == 'string' && /^-?\d+(\.\d+)?$/.test(ie));
-    const E = (ie) =>
-      ie
-        .map((K) =>
-          S(K)
-            ? `<Cell><Data ss:Type="Number">${$(K)}</Data></Cell>`
-            : `<Cell><Data ss:Type="String">${$(K)}</Data></Cell>`,
+    const ehNumero = (valor) =>
+      typeof valor == 'number' || (typeof valor == 'string' && /^-?\d+(\.\d+)?$/.test(valor));
+    const montarLinha = (celulas) =>
+      celulas
+        .map((celula) =>
+          ehNumero(celula)
+            ? `<Cell><Data ss:Type="Number">${escXml(celula)}</Data></Cell>`
+            : `<Cell><Data ss:Type="String">${escXml(celula)}</Data></Cell>`,
         )
         .join('');
-    const I = `<Row>${headers.map((ie) => `<Cell ss:StyleID="sH"><Data ss:Type="String">${$(ie)}</Data></Cell>`).join('')}</Row>`;
-    const G = rows.map((ie) => `<Row>${E(ie)}</Row>`).join('');
-    const te = `<?xml version="1.0"?>
+    const linhaCabecalho = `<Row>${headers.map((cabecalho) => `<Cell ss:StyleID="sH"><Data ss:Type="String">${escXml(cabecalho)}</Data></Cell>`).join('')}</Row>`;
+    const linhasCorpo = rows.map((linha) => `<Row>${montarLinha(linha)}</Row>`).join('');
+    const xml = `<?xml version="1.0"?>
 <?mso-application progid="Excel.Sheet"?>
 <Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
  <Styles>
   <Style ss:ID="sH"><Font ss:Bold="1"/><Interior ss:Color="#D9E1F2" ss:Pattern="Solid"/></Style>
  </Styles>
- <Worksheet ss:Name="${$(title || 'Relatorio')}">
+ <Worksheet ss:Name="${escXml(title || 'Relatorio')}">
   <Table>
-   ${I}
-   ${G}
+   ${linhaCabecalho}
+   ${linhasCorpo}
   </Table>
  </Worksheet>
 </Workbook>`;
-    const oe = new Blob(['\uFEFF', te], {
+    const blob = new Blob(['\uFEFF', xml], {
       type: 'application/vnd.ms-excel',
     });
-    const X = URL.createObjectURL(oe);
-    const fe = document.createElement('a');
-    fe.href = X;
-    fe.download = `relatorio-${i}-${new Date().toISOString().split('T')[0]}.xls`;
-    fe.click();
-    URL.revokeObjectURL(X);
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `relatorio-${tipoRelatorio}-${new Date().toISOString().split('T')[0]}.xls`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
   return (
     <div>
@@ -593,10 +651,10 @@ export default function Relatorios() {
           <div className="form-group">
             <label>Tipo de Relatório</label>
             <select
-              value={i}
-              onChange={(z) => {
-                l(z.target.value);
-                s(null);
+              value={tipoRelatorio}
+              onChange={(evt) => {
+                setTipoRelatorio(evt.target.value);
+                setData(null);
               }}
             >
               <option value="vendas">Vendas por Período</option>
@@ -612,20 +670,20 @@ export default function Relatorios() {
               <option value="notas-fiscais">Saída de Notas Fiscais</option>
             </select>
           </div>
-          {i === 'notas-fiscais' ? (
+          {tipoRelatorio === 'notas-fiscais' ? (
             <div className="form-group">
               <label>Mês/Ano</label>
-              <input type="month" value={g} onChange={(z) => m(z.target.value)} />
+              <input type="month" value={mesNotas} onChange={(evt) => setMesNotas(evt.target.value)} />
             </div>
           ) : (
             <>
               <div className="form-group">
                 <label>Data Início</label>
-                <input type="date" value={f} onChange={(z) => h(z.target.value)} />
+                <input type="date" value={dataInicio} onChange={(evt) => setDataInicio(evt.target.value)} />
               </div>
               <div className="form-group">
                 <label>Data Fim</label>
-                <input type="date" value={y} onChange={(z) => p(z.target.value)} />
+                <input type="date" value={dataFim} onChange={(evt) => setDataFim(evt.target.value)} />
               </div>
             </>
           )}
@@ -637,34 +695,35 @@ export default function Relatorios() {
             marginTop: 8,
           }}
         >
-          <button className="btn-primary" onClick={_} disabled={d}>
-            {d ? 'Gerando...' : 'Gerar Relatório'}
+          <button className="btn-primary" onClick={gerarRelatorio} disabled={loading}>
+            {loading ? 'Gerando...' : 'Gerar Relatório'}
           </button>
-          {a && (
+          {data && (
             <>
-              <button className="btn-secondary" onClick={A}>
+              <button className="btn-secondary" onClick={exportCSV}>
                 Exportar CSV
               </button>
-              <button className="btn-secondary" onClick={J}>
+              <button className="btn-secondary" onClick={exportXLSX}>
                 Exportar Excel
               </button>
-              <button className="btn-secondary" onClick={P}>
+              <button className="btn-secondary" onClick={exportToPDF}>
                 Exportar PDF
               </button>
             </>
           )}
         </div>
       </div>
-      {a && (
+      {data && (
         <div className="card">
-          {i === 'vendas' && a.vendas && (
+          {tipoRelatorio === 'vendas' && data.vendas && (
             <>
               <h3
                 style={{
                   marginBottom: 16,
                 }}
               >
-                Resultado: {a.vendas.length} vendas{a.resumo && ` | Total: ${v(a.resumo.total_geral)}`}
+                Resultado: {data.vendas.length} vendas
+                {data.resumo && ` | Total: ${formatCurrency(data.resumo.total_geral)}`}
               </h3>
               <table>
                 <thead>
@@ -678,19 +737,19 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.vendas.map((z) => (
-                    <tr key={z.id}>
-                      <td>{z.id}</td>
-                      <td>{new Date(z.data).toLocaleString('pt-BR')}</td>
-                      <td>{z.cliente_nome || '-'}</td>
-                      <td>{z.vendedor_nome || z.usuario_nome || '-'}</td>
-                      <td>{z.forma_pagamento}</td>
+                  {data.vendas.map((venda) => (
+                    <tr key={venda.id}>
+                      <td>{venda.id}</td>
+                      <td>{new Date(venda.data).toLocaleString('pt-BR')}</td>
+                      <td>{venda.cliente_nome || '-'}</td>
+                      <td>{venda.vendedor_nome || venda.usuario_nome || '-'}</td>
+                      <td>{venda.forma_pagamento}</td>
                       <td
                         style={{
                           fontWeight: 600,
                         }}
                       >
-                        {v(z.total)}
+                        {formatCurrency(venda.total)}
                       </td>
                     </tr>
                   ))}
@@ -698,16 +757,16 @@ export default function Relatorios() {
               </table>
             </>
           )}
-          {i === 'vendas-canceladas' && a.vendas && (
+          {tipoRelatorio === 'vendas-canceladas' && data.vendas && (
             <>
               <h3
                 style={{
                   marginBottom: 16,
                 }}
               >
-                Resultado: {a.vendas.length} venda(s) cancelada(s)/devolvida(s)
+                Resultado: {data.vendas.length} venda(s) cancelada(s)/devolvida(s)
               </h3>
-              {a.vendas.length === 0 ? (
+              {data.vendas.length === 0 ? (
                 <p
                   style={{
                     textAlign: 'center',
@@ -730,13 +789,13 @@ export default function Relatorios() {
                     </tr>
                   </thead>
                   <tbody>
-                    {a.vendas.map((z) => (
-                      <tr key={z.id}>
-                        <td>{z.id}</td>
-                        <td>{new Date(z.data).toLocaleString('pt-BR')}</td>
-                        <td>{z.cliente_nome || '-'}</td>
+                    {data.vendas.map((venda) => (
+                      <tr key={venda.id}>
+                        <td>{venda.id}</td>
+                        <td>{new Date(venda.data).toLocaleString('pt-BR')}</td>
+                        <td>{venda.cliente_nome || '-'}</td>
                         <td>
-                          {z.status === 'devolvida' ? (
+                          {venda.status === 'devolvida' ? (
                             <span
                               className="badge"
                               style={{
@@ -755,9 +814,9 @@ export default function Relatorios() {
                             fontSize: 13,
                             maxWidth: 280,
                           }}
-                          title={z.motivo_cancelamento || ''}
+                          title={venda.motivo_cancelamento || ''}
                         >
-                          {z.motivo_cancelamento || '-'}
+                          {venda.motivo_cancelamento || '-'}
                         </td>
                         <td
                           style={{
@@ -765,7 +824,7 @@ export default function Relatorios() {
                             color: 'var(--text-secondary)',
                           }}
                         >
-                          {v(z.total)}
+                          {formatCurrency(venda.total)}
                         </td>
                       </tr>
                     ))}
@@ -774,7 +833,7 @@ export default function Relatorios() {
               )}
             </>
           )}
-          {i === 'mais-vendidos' && a.length > 0 && (
+          {tipoRelatorio === 'mais-vendidos' && data.length > 0 && (
             <>
               <h3
                 style={{
@@ -793,17 +852,17 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.map((z) => (
-                    <tr key={z.nome}>
-                      <td>{z.nome}</td>
-                      <td>{z.categoria || '-'}</td>
-                      <td>{z.qtd_vendida}</td>
+                  {data.map((produto) => (
+                    <tr key={produto.nome}>
+                      <td>{produto.nome}</td>
+                      <td>{produto.categoria || '-'}</td>
+                      <td>{produto.qtd_vendida}</td>
                       <td
                         style={{
                           fontWeight: 600,
                         }}
                       >
-                        {v(z.total)}
+                        {formatCurrency(produto.total)}
                       </td>
                     </tr>
                   ))}
@@ -811,7 +870,7 @@ export default function Relatorios() {
               </table>
             </>
           )}
-          {i === 'estoque-valor' && a.length > 0 && (
+          {tipoRelatorio === 'estoque-valor' && data.length > 0 && (
             <>
               <h3
                 style={{
@@ -831,26 +890,26 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.map((z) => (
-                    <tr key={z.nome}>
-                      <td>{z.nome}</td>
-                      <td>{z.categoria || '-'}</td>
-                      <td>{z.qtd_total}</td>
+                  {data.map((produto) => (
+                    <tr key={produto.nome}>
+                      <td>{produto.nome}</td>
+                      <td>{produto.categoria || '-'}</td>
+                      <td>{produto.qtd_total}</td>
                       <td
                         style={{
                           fontWeight: 600,
                         }}
                       >
-                        {v(z.valor_venda)}
+                        {formatCurrency(produto.valor_venda)}
                       </td>
-                      <td>{v(z.valor_custo)}</td>
+                      <td>{formatCurrency(produto.valor_custo)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </>
           )}
-          {i === 'por-vendedor' && a.length > 0 && (
+          {tipoRelatorio === 'por-vendedor' && data.length > 0 && (
             <>
               <h3
                 style={{
@@ -868,16 +927,16 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.map((z) => (
-                    <tr key={z.usuario_id}>
-                      <td>{z.nome}</td>
-                      <td>{z.qtd_vendas}</td>
+                  {data.map((vendedor) => (
+                    <tr key={vendedor.usuario_id}>
+                      <td>{vendedor.nome}</td>
+                      <td>{vendedor.qtd_vendas}</td>
                       <td
                         style={{
                           fontWeight: 600,
                         }}
                       >
-                        {v(z.total)}
+                        {formatCurrency(vendedor.total)}
                       </td>
                     </tr>
                   ))}
@@ -885,7 +944,7 @@ export default function Relatorios() {
               </table>
             </>
           )}
-          {i === 'comissoes' && Array.isArray(a) && a.length > 0 && (
+          {tipoRelatorio === 'comissoes' && Array.isArray(data) && data.length > 0 && (
             <>
               <h3
                 style={{
@@ -893,9 +952,9 @@ export default function Relatorios() {
                 }}
               >
                 Comissões por Vendedor
-                {f &&
-                  y &&
-                  ` — ${new Date(f + 'T00:00:00').toLocaleDateString('pt-BR')} a ${new Date(y + 'T00:00:00').toLocaleDateString('pt-BR')}`}
+                {dataInicio &&
+                  dataFim &&
+                  ` — ${new Date(dataInicio + 'T00:00:00').toLocaleDateString('pt-BR')} a ${new Date(dataFim + 'T00:00:00').toLocaleDateString('pt-BR')}`}
               </h3>
               <table>
                 <thead>
@@ -908,21 +967,21 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.map((z) => (
-                    <tr key={z.usuario_id}>
+                  {data.map((vendedor) => (
+                    <tr key={vendedor.usuario_id}>
                       <td>
-                        <strong>{z.nome}</strong>
+                        <strong>{vendedor.nome}</strong>
                       </td>
-                      <td>{z.comissao_pct}%</td>
-                      <td>{z.qtd_vendas}</td>
-                      <td>{v(z.total_vendas)}</td>
+                      <td>{vendedor.comissao_pct}%</td>
+                      <td>{vendedor.qtd_vendas}</td>
+                      <td>{formatCurrency(vendedor.total_vendas)}</td>
                       <td
                         style={{
                           fontWeight: 700,
                           color: 'var(--success)',
                         }}
                       >
-                        {v(z.comissao_valor)}
+                        {formatCurrency(vendedor.comissao_valor)}
                       </td>
                     </tr>
                   ))}
@@ -936,11 +995,12 @@ export default function Relatorios() {
                   fontSize: 16,
                 }}
               >
-                Total Comissões: {v(a.reduce((z, T) => z + T.comissao_valor, 0))}
+                Total Comissões:{' '}
+                {formatCurrency(data.reduce((acc, vendedor) => acc + vendedor.comissao_valor, 0))}
               </div>
             </>
           )}
-          {i === 'margem-lucro' && Array.isArray(a) && a.length > 0 && (
+          {tipoRelatorio === 'margem-lucro' && Array.isArray(data) && data.length > 0 && (
             <>
               <h3
                 style={{
@@ -961,21 +1021,21 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.map((z) => (
-                    <tr key={z.produto_id}>
-                      <td>{z.nome}</td>
-                      <td>{z.qtd}</td>
-                      <td>{v(z.receita)}</td>
-                      <td>{v(z.custo)}</td>
+                  {data.map((produto) => (
+                    <tr key={produto.produto_id}>
+                      <td>{produto.nome}</td>
+                      <td>{produto.qtd}</td>
+                      <td>{formatCurrency(produto.receita)}</td>
+                      <td>{formatCurrency(produto.custo)}</td>
                       <td
                         style={{
                           fontWeight: 600,
-                          color: z.lucro >= 0 ? 'var(--success)' : 'var(--danger)',
+                          color: produto.lucro >= 0 ? 'var(--success)' : 'var(--danger)',
                         }}
                       >
-                        {v(z.lucro)}
+                        {formatCurrency(produto.lucro)}
                       </td>
-                      <td>{Number(z.margem_pct || 0).toFixed(1)}%</td>
+                      <td>{Number(produto.margem_pct || 0).toFixed(1)}%</td>
                     </tr>
                   ))}
                 </tbody>
@@ -987,11 +1047,11 @@ export default function Relatorios() {
                   fontWeight: 700,
                 }}
               >
-                Lucro Total: {v(a.reduce((z, T) => z + T.lucro, 0))}
+                Lucro Total: {formatCurrency(data.reduce((acc, produto) => acc + produto.lucro, 0))}
               </div>
             </>
           )}
-          {i === 'ranking-clientes' && Array.isArray(a) && a.length > 0 && (
+          {tipoRelatorio === 'ranking-clientes' && Array.isArray(data) && data.length > 0 && (
             <>
               <h3
                 style={{
@@ -1013,29 +1073,31 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.map((z, T) => (
-                    <tr key={z.cliente_id}>
-                      <td>{T + 1}</td>
+                  {data.map((cliente, idx) => (
+                    <tr key={cliente.cliente_id}>
+                      <td>{idx + 1}</td>
                       <td>
-                        <strong>{z.nome}</strong>
+                        <strong>{cliente.nome}</strong>
                       </td>
-                      <td>{z.telefone || '-'}</td>
-                      <td>{z.qtd_compras}</td>
-                      <td>{v(z.ticket_medio)}</td>
+                      <td>{cliente.telefone || '-'}</td>
+                      <td>{cliente.qtd_compras}</td>
+                      <td>{formatCurrency(cliente.ticket_medio)}</td>
                       <td
                         style={{
                           fontWeight: 700,
                           color: 'var(--accent)',
                         }}
                       >
-                        {v(z.total_gasto)}
+                        {formatCurrency(cliente.total_gasto)}
                       </td>
                       <td
                         style={{
                           fontSize: 12,
                         }}
                       >
-                        {z.ultima_compra ? new Date(z.ultima_compra).toLocaleDateString('pt-BR') : '-'}
+                        {cliente.ultima_compra
+                          ? new Date(cliente.ultima_compra).toLocaleDateString('pt-BR')
+                          : '-'}
                       </td>
                     </tr>
                   ))}
@@ -1043,14 +1105,14 @@ export default function Relatorios() {
               </table>
             </>
           )}
-          {i === 'giro-estoque' && a.produtos && a.produtos.length > 0 && (
+          {tipoRelatorio === 'giro-estoque' && data.produtos && data.produtos.length > 0 && (
             <>
               <h3
                 style={{
                   marginBottom: 16,
                 }}
               >
-                Giro de Estoque — últimos {a.dias} dias
+                Giro de Estoque — últimos {data.dias} dias
               </h3>
               <table>
                 <thead>
@@ -1063,20 +1125,23 @@ export default function Relatorios() {
                   </tr>
                 </thead>
                 <tbody>
-                  {a.produtos.map((z) => (
-                    <tr key={z.produto_id}>
-                      <td>{z.nome}</td>
-                      <td>{z.estoque_atual}</td>
-                      <td>{z.vendido_periodo}</td>
-                      <td>{z.media_diaria}</td>
+                  {data.produtos.map((produto) => (
+                    <tr key={produto.produto_id}>
+                      <td>{produto.nome}</td>
+                      <td>{produto.estoque_atual}</td>
+                      <td>{produto.vendido_periodo}</td>
+                      <td>{produto.media_diaria}</td>
                       <td
                         style={{
                           color:
-                            z.dias_restantes !== null && z.dias_restantes < 7 ? 'var(--danger)' : 'inherit',
-                          fontWeight: z.dias_restantes !== null && z.dias_restantes < 7 ? 600 : 400,
+                            produto.dias_restantes !== null && produto.dias_restantes < 7
+                              ? 'var(--danger)'
+                              : 'inherit',
+                          fontWeight:
+                            produto.dias_restantes !== null && produto.dias_restantes < 7 ? 600 : 400,
                         }}
                       >
-                        {z.dias_restantes === null ? '—' : `${z.dias_restantes} dias`}
+                        {produto.dias_restantes === null ? '—' : `${produto.dias_restantes} dias`}
                       </td>
                     </tr>
                   ))}
@@ -1084,7 +1149,7 @@ export default function Relatorios() {
               </table>
             </>
           )}
-          {i === 'comparativo-mensal' && a.atual && (
+          {tipoRelatorio === 'comparativo-mensal' && data.atual && (
             <>
               <h3
                 style={{
@@ -1112,7 +1177,7 @@ export default function Relatorios() {
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    Mês Anterior ({a.mes_anterior})
+                    Mês Anterior ({data.mes_anterior})
                   </p>
                   <p
                     style={{
@@ -1120,7 +1185,7 @@ export default function Relatorios() {
                       fontWeight: 700,
                     }}
                   >
-                    {v(a.anterior.total)}
+                    {formatCurrency(data.anterior.total)}
                   </p>
                   <p
                     style={{
@@ -1128,7 +1193,7 @@ export default function Relatorios() {
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    {a.anterior.qtd} vendas | Ticket: {v(a.anterior.ticket_medio)}
+                    {data.anterior.qtd} vendas | Ticket: {formatCurrency(data.anterior.ticket_medio)}
                   </p>
                 </div>
                 <div
@@ -1143,7 +1208,7 @@ export default function Relatorios() {
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    Mês Atual ({a.mes_atual})
+                    Mês Atual ({data.mes_atual})
                   </p>
                   <p
                     style={{
@@ -1152,7 +1217,7 @@ export default function Relatorios() {
                       color: 'var(--accent)',
                     }}
                   >
-                    {v(a.atual.total)}
+                    {formatCurrency(data.atual.total)}
                   </p>
                   <p
                     style={{
@@ -1160,7 +1225,7 @@ export default function Relatorios() {
                       color: 'var(--text-secondary)',
                     }}
                   >
-                    {a.atual.qtd} vendas | Ticket: {v(a.atual.ticket_medio)}
+                    {data.atual.qtd} vendas | Ticket: {formatCurrency(data.atual.ticket_medio)}
                   </p>
                 </div>
                 <div
@@ -1182,32 +1247,33 @@ export default function Relatorios() {
                       fontSize: 32,
                       fontWeight: 700,
                       color:
-                        a.variacao_pct === null
+                        data.variacao_pct === null
                           ? 'var(--text-secondary)'
-                          : a.variacao_pct >= 0
+                          : data.variacao_pct >= 0
                             ? 'var(--success)'
                             : 'var(--danger)',
                     }}
                   >
-                    {a.variacao_pct === null
+                    {data.variacao_pct === null
                       ? '—'
-                      : `${a.variacao_pct >= 0 ? '+' : ''}${a.variacao_pct.toFixed(1)}%`}
+                      : `${data.variacao_pct >= 0 ? '+' : ''}${data.variacao_pct.toFixed(1)}%`}
                   </p>
                 </div>
               </div>
             </>
           )}
-          {i === 'notas-fiscais' && a.notas && (
+          {tipoRelatorio === 'notas-fiscais' && data.notas && (
             <>
               <h3
                 style={{
                   marginBottom: 16,
                 }}
               >
-                Saída de Notas Fiscais — {g}
-                {a.resumo && ` | ${a.resumo.qtd} nota(s) | Total: ${v(a.resumo.valor_total)}`}
+                Saída de Notas Fiscais — {mesNotas}
+                {data.resumo &&
+                  ` | ${data.resumo.qtd} nota(s) | Total: ${formatCurrency(data.resumo.valor_total)}`}
               </h3>
-              {a.notas.length === 0 ? (
+              {data.notas.length === 0 ? (
                 <p
                   style={{
                     textAlign: 'center',
@@ -1231,13 +1297,13 @@ export default function Relatorios() {
                     </tr>
                   </thead>
                   <tbody>
-                    {a.notas.map((z) => (
-                      <tr key={z.id}>
-                        <td>{z.numero ?? '-'}</td>
-                        <td>{z.serie ?? '-'}</td>
-                        <td>{z.data ? new Date(z.data).toLocaleDateString('pt-BR') : '-'}</td>
-                        <td>{z.cliente_nome || 'Consumidor'}</td>
-                        <td>#{z.venda_id}</td>
+                    {data.notas.map((nota) => (
+                      <tr key={nota.id}>
+                        <td>{nota.numero ?? '-'}</td>
+                        <td>{nota.serie ?? '-'}</td>
+                        <td>{nota.data ? new Date(nota.data).toLocaleDateString('pt-BR') : '-'}</td>
+                        <td>{nota.cliente_nome || 'Consumidor'}</td>
+                        <td>#{nota.venda_id}</td>
                         <td
                           style={{
                             fontSize: 11,
@@ -1245,16 +1311,16 @@ export default function Relatorios() {
                             wordBreak: 'break-all',
                             maxWidth: 220,
                           }}
-                          title={z.chave}
+                          title={nota.chave}
                         >
-                          {z.chave || '-'}
+                          {nota.chave || '-'}
                         </td>
                         <td
                           style={{
                             fontWeight: 600,
                           }}
                         >
-                          {v(z.valor)}
+                          {formatCurrency(nota.valor)}
                         </td>
                       </tr>
                     ))}
@@ -1263,14 +1329,14 @@ export default function Relatorios() {
               )}
             </>
           )}
-          {(i === 'mais-vendidos' ||
-            i === 'estoque-valor' ||
-            i === 'por-vendedor' ||
-            i === 'comissoes' ||
-            i === 'margem-lucro' ||
-            i === 'ranking-clientes') &&
-            Array.isArray(a) &&
-            a.length === 0 && (
+          {(tipoRelatorio === 'mais-vendidos' ||
+            tipoRelatorio === 'estoque-valor' ||
+            tipoRelatorio === 'por-vendedor' ||
+            tipoRelatorio === 'comissoes' ||
+            tipoRelatorio === 'margem-lucro' ||
+            tipoRelatorio === 'ranking-clientes') &&
+            Array.isArray(data) &&
+            data.length === 0 && (
               <p
                 style={{
                   textAlign: 'center',
@@ -1281,7 +1347,7 @@ export default function Relatorios() {
                 Sem dados para exibir
               </p>
             )}
-          {i === 'giro-estoque' && a.produtos && a.produtos.length === 0 && (
+          {tipoRelatorio === 'giro-estoque' && data.produtos && data.produtos.length === 0 && (
             <p
               style={{
                 textAlign: 'center',
@@ -1292,7 +1358,7 @@ export default function Relatorios() {
               Sem movimentação no período
             </p>
           )}
-          {i === 'vendas' && a.vendas && a.vendas.length === 0 && (
+          {tipoRelatorio === 'vendas' && data.vendas && data.vendas.length === 0 && (
             <p
               style={{
                 textAlign: 'center',

@@ -116,6 +116,20 @@ describe('Fluxo de venda', () => {
   });
 });
 
+describe('Listagem de produtos', () => {
+  it('GET /produtos informa estoque_total (soma das variações, 0 quando esgotado)', async () => {
+    const comEstoque = await seedProdutoComEstoque({ nome: 'Com Estoque', qtd: 4 });
+    db.insert('estoque', { produto_id: comEstoque.produto_id, quantidade: 3, minimo: 1, tamanho: 'G', cor: 'Azul' });
+    const esgotado = await seedProdutoComEstoque({ nome: 'Esgotado', qtd: 0 });
+
+    const res = await authed.get('/api/produtos');
+    expect(res.status).toBe(200);
+    const porId = Object.fromEntries(res.body.map(p => [p.id, p]));
+    expect(porId[comEstoque.produto_id].estoque_total).toBe(7);
+    expect(porId[esgotado.produto_id].estoque_total).toBe(0);
+  });
+});
+
 describe('Validação Zod (coerção string×number)', () => {
   it('aceita IDs como string e coerce para number antes do banco', async () => {
     const { produto_id, estoque_id } = await seedProdutoComEstoque({ qtd: 3, preco: 30 });

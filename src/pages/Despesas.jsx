@@ -3,55 +3,54 @@ import { useModal } from '../components/Modal';
 import { getErrorMessage } from '../utils/errors';
 import { exportPDF } from '../utils/pdfExport';
 import { useEscapeKey } from '../utils/useEscapeKey';
-
 export default function Despesas({ user }) {
-  const [l, f] = useState([]);
-  const [h, y] = useState([]);
-  const [p, j] = useState(false);
-  const [g, m] = useState(false);
-  const [a, s] = useState(null);
-  const [d, u] = useState({
+  const [despesas, setDespesas] = useState([]);
+  const [categorias, setCategorias] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [showCatForm, setShowCatForm] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState({
     descricao: '',
     valor: '',
     categoria_id: '',
     recorrencia: 'nenhuma',
     vencimento: '',
   });
-  const [v, w] = useState({
+  const [catForm, setCatForm] = useState({
     nome: '',
     descricao: '',
   });
-  const [_, P] = useState(null);
+  const [editingCatId, setEditingCatId] = useState(null);
   const { askConfirm, showAlert, withLoading, modalEl } = useModal();
-  useEscapeKey(p, () => {
-    j(false);
-    s(null);
+  useEscapeKey(showForm, () => {
+    setShowForm(false);
+    setEditingId(null);
   });
-  useEscapeKey(g, () => G());
-  const [J, z] = useState(() => {
-    const V = new Date();
-    return `${V.getFullYear()}-${String(V.getMonth() + 1).padStart(2, '0')}`;
+  useEscapeKey(showCatForm, () => fecharModalCategorias());
+  const [filterMes, setFilterMes] = useState(() => {
+    const hoje = new Date();
+    return `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
   });
   useEffect(() => {
-    T();
+    loadData();
   }, []);
-  const T = () => {
-    window.api.get('/api/despesas').then(f);
-    window.api.get('/api/despesas-categorias').then(y);
+  const loadData = () => {
+    window.api.get('/api/despesas').then(setDespesas);
+    window.api.get('/api/despesas-categorias').then(setCategorias);
   };
-  const q = (V = null) => {
-    if (V) {
-      s(V.id);
-      u({
-        descricao: V.descricao,
-        valor: V.valor,
-        categoria_id: V.categoria_id || '',
-        recorrencia: V.recorrencia || 'nenhuma',
-        vencimento: V.vencimento || '',
+  const handleOpenForm = (despesa = null) => {
+    if (despesa) {
+      setEditingId(despesa.id);
+      setForm({
+        descricao: despesa.descricao,
+        valor: despesa.valor,
+        categoria_id: despesa.categoria_id || '',
+        recorrencia: despesa.recorrencia || 'nenhuma',
+        vencimento: despesa.vencimento || '',
       });
     } else {
-      s(null);
-      u({
+      setEditingId(null);
+      setForm({
         descricao: '',
         valor: '',
         categoria_id: '',
@@ -59,98 +58,102 @@ export default function Despesas({ user }) {
         vencimento: '',
       });
     }
-    j(true);
+    setShowForm(true);
   };
-  const S = async (V) => {
-    V.preventDefault();
-    const ce = {
-      descricao: (d.descricao || '').trim(),
-      valor: Number(d.valor),
-      categoria_id: d.categoria_id || null,
-      recorrencia: d.recorrencia || 'nenhuma',
-      vencimento: d.vencimento || null,
+  const handleSubmit = async (evt) => {
+    evt.preventDefault();
+    const payload = {
+      descricao: (form.descricao || '').trim(),
+      valor: Number(form.valor),
+      categoria_id: form.categoria_id || null,
+      recorrencia: form.recorrencia || 'nenhuma',
+      vencimento: form.vencimento || null,
     };
     try {
       await withLoading('Salvando despesa...', () =>
-        a ? window.api.put(`/api/despesas/${a}`, ce) : window.api.post('/api/despesas', ce),
+        editingId
+          ? window.api.put(`/api/despesas/${editingId}`, payload)
+          : window.api.post('/api/despesas', payload),
       );
-      j(false);
-      s(null);
-      T();
-    } catch (L) {
-      const ae = getErrorMessage(L);
-      showAlert(ae, {
+      setShowForm(false);
+      setEditingId(null);
+      loadData();
+    } catch (err) {
+      const mensagem = getErrorMessage(err);
+      showAlert(mensagem, {
         title: 'Erro ao salvar',
         danger: true,
       });
     }
   };
-  const E = async (V) => {
+  const handleDelete = async (id) => {
     askConfirm('Excluir esta despesa?', async () => {
-      await window.api.delete(`/api/despesas/${V}`);
-      T();
+      await window.api.delete(`/api/despesas/${id}`);
+      loadData();
     });
   };
-  const I = async (V) => {
-    V.preventDefault();
+  const handleCatSubmit = async (evt) => {
+    evt.preventDefault();
     await withLoading('Salvando categoria...', () =>
-      _ ? window.api.put(`/api/despesas-categorias/${_}`, v) : window.api.post('/api/despesas-categorias', v),
+      editingCatId
+        ? window.api.put(`/api/despesas-categorias/${editingCatId}`, catForm)
+        : window.api.post('/api/despesas-categorias', catForm),
     );
-    w({
+    setCatForm({
       nome: '',
       descricao: '',
     });
-    P(null);
-    m(false);
-    T();
+    setEditingCatId(null);
+    setShowCatForm(false);
+    loadData();
   };
-  const G = () => {
-    w({
+  const fecharModalCategorias = () => {
+    setCatForm({
       nome: '',
       descricao: '',
     });
-    P(null);
-    m(false);
+    setEditingCatId(null);
+    setShowCatForm(false);
   };
-  const te = async (V) => {
+  const handleCatDelete = async (id) => {
     askConfirm('Excluir esta categoria?', async () => {
-      await window.api.delete(`/api/despesas-categorias/${V}`);
-      T();
+      await window.api.delete(`/api/despesas-categorias/${id}`);
+      loadData();
     });
   };
-  const oe = l.filter((V) => V.data && V.data.startsWith(J));
-  const X = oe.reduce((V, ce) => V + Number(ce.valor), 0);
-  const fe = (V) => `R$ ${Number(V).toFixed(2)}`;
-  const ie = () => {
-    const V = ['Descrição', 'Categoria', 'Valor', 'Recorrência', 'Vencimento', 'Data'];
-    const ce = oe.map((ae) => [
-      ae.descricao,
-      ae.categoria_nome || '-',
-      fe(ae.valor),
-      K(ae.recorrencia),
-      ae.vencimento ? new Date(ae.vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-',
-      new Date(ae.data + 'T00:00:00').toLocaleDateString('pt-BR'),
+  const filtered = despesas.filter((despesa) => despesa.data && despesa.data.startsWith(filterMes));
+  const totalDespesas = filtered.reduce((soma, despesa) => soma + Number(despesa.valor), 0);
+  const formatCurrency = (valor) => `R$ ${Number(valor).toFixed(2)}`;
+  const exportToPDF = () => {
+    const cabecalhos = ['Descrição', 'Categoria', 'Valor', 'Recorrência', 'Vencimento', 'Data'];
+    const linhas = filtered.map((despesa) => [
+      despesa.descricao,
+      despesa.categoria_nome || '-',
+      formatCurrency(despesa.valor),
+      recorrenciaLabel(despesa.recorrencia),
+      despesa.vencimento ? new Date(despesa.vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-',
+      new Date(despesa.data + 'T00:00:00').toLocaleDateString('pt-BR'),
     ]);
-    const L = `Despesas - ${new Date(J + '-01T00:00:00').toLocaleDateString('pt-BR', {
+    const titulo = `Despesas - ${new Date(filterMes + '-01T00:00:00').toLocaleDateString('pt-BR', {
       month: 'long',
       year: 'numeric',
     })}`;
     exportPDF({
-      title: L,
-      headers: V,
-      data: ce,
-      footer: `Total: ${fe(X)} | ${oe.length} despesas`,
-      filename: `despesas-${J}.pdf`,
+      title: titulo,
+      headers: cabecalhos,
+      data: linhas,
+      footer: `Total: ${formatCurrency(totalDespesas)} | ${filtered.length} despesas`,
+      filename: `despesas-${filterMes}.pdf`,
     });
   };
-  const K = (V) =>
-    V === 'mensal'
+  const recorrenciaLabel = (recorrencia) =>
+    recorrencia === 'mensal'
       ? 'Mensal'
-      : V === 'quinzenal'
+      : recorrencia === 'quinzenal'
         ? 'Quinzenal'
-        : V === 'anual'
+        : recorrencia === 'anual'
           ? 'Anual'
-          : V === 'nenhuma' || !V
+          : recorrencia === 'nenhuma' || !recorrencia
             ? 'Única'
             : '-';
   return (
@@ -170,10 +173,10 @@ export default function Despesas({ user }) {
             gap: 8,
           }}
         >
-          <button className="btn-secondary" onClick={() => m(true)}>
+          <button className="btn-secondary" onClick={() => setShowCatForm(true)}>
             Categorias
           </button>
-          <button className="btn-primary" onClick={() => q()}>
+          <button className="btn-primary" onClick={() => handleOpenForm()}>
             + Nova Despesa
           </button>
         </div>
@@ -206,8 +209,8 @@ export default function Despesas({ user }) {
             </label>
             <input
               type="month"
-              value={J}
-              onChange={(V) => z(V.target.value)}
+              value={filterMes}
+              onChange={(evt) => setFilterMes(evt.target.value)}
               style={{
                 marginTop: 4,
               }}
@@ -235,19 +238,19 @@ export default function Despesas({ user }) {
                 marginBottom: 0,
               }}
             >
-              {fe(X)}
+              {formatCurrency(totalDespesas)}
             </p>
           </div>
-          <button className="btn-secondary" onClick={ie}>
+          <button className="btn-secondary" onClick={exportToPDF}>
             Exportar PDF
           </button>
         </div>
       </div>
-      {g && (
+      {showCatForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(V) => V.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 760,
               width: '92vw',
@@ -263,7 +266,7 @@ export default function Despesas({ user }) {
               Categorias de Despesas
             </h3>
             <form
-              onSubmit={I}
+              onSubmit={handleCatSubmit}
               style={{
                 marginBottom: 16,
               }}
@@ -272,11 +275,11 @@ export default function Despesas({ user }) {
                 <div className="form-group">
                   <label>Nome *</label>
                   <input
-                    value={v.nome}
-                    onChange={(V) =>
-                      w({
-                        ...v,
-                        nome: V.target.value,
+                    value={catForm.nome}
+                    onChange={(evt) =>
+                      setCatForm({
+                        ...catForm,
+                        nome: evt.target.value,
                       })
                     }
                     required
@@ -286,11 +289,11 @@ export default function Despesas({ user }) {
                 <div className="form-group">
                   <label>Descrição</label>
                   <input
-                    value={v.descricao}
-                    onChange={(V) =>
-                      w({
-                        ...v,
-                        descricao: V.target.value,
+                    value={catForm.descricao}
+                    onChange={(evt) =>
+                      setCatForm({
+                        ...catForm,
+                        descricao: evt.target.value,
                       })
                     }
                   />
@@ -302,7 +305,7 @@ export default function Despesas({ user }) {
                   }}
                 >
                   <button type="submit" className="btn-success">
-                    {_ ? 'Atualizar' : 'Salvar'}
+                    {editingCatId ? 'Atualizar' : 'Salvar'}
                   </button>
                 </div>
               </div>
@@ -323,11 +326,11 @@ export default function Despesas({ user }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {h.map((V) => (
-                    <tr key={V.id}>
-                      <td>{V.nome}</td>
-                      <td>{V.descricao || '-'}</td>
-                      <td>{l.filter((ce) => ce.categoria_id === V.id).length}</td>
+                  {categorias.map((categoria) => (
+                    <tr key={categoria.id}>
+                      <td>{categoria.nome}</td>
+                      <td>{categoria.descricao || '-'}</td>
+                      <td>{despesas.filter((despesa) => despesa.categoria_id === categoria.id).length}</td>
                       <td
                         style={{
                           display: 'flex',
@@ -341,10 +344,10 @@ export default function Despesas({ user }) {
                             fontSize: 12,
                           }}
                           onClick={() => {
-                            P(V.id);
-                            w({
-                              nome: V.nome,
-                              descricao: V.descricao || '',
+                            setEditingCatId(categoria.id);
+                            setCatForm({
+                              nome: categoria.nome,
+                              descricao: categoria.descricao || '',
                             });
                           }}
                         >
@@ -356,7 +359,7 @@ export default function Despesas({ user }) {
                             padding: '4px 10px',
                             fontSize: 12,
                           }}
-                          onClick={() => te(V.id)}
+                          onClick={() => handleCatDelete(categoria.id)}
                         >
                           Excluir
                         </button>
@@ -365,7 +368,7 @@ export default function Despesas({ user }) {
                   ))}
                 </tbody>
               </table>
-              {h.length === 0 && (
+              {categorias.length === 0 && (
                 <p
                   style={{
                     textAlign: 'center',
@@ -384,18 +387,18 @@ export default function Despesas({ user }) {
                 marginTop: 16,
               }}
             >
-              <button type="button" className="btn-secondary" onClick={G}>
+              <button type="button" className="btn-secondary" onClick={fecharModalCategorias}>
                 Fechar
               </button>
             </div>
           </div>
         </div>
       )}
-      {p && (
+      {showForm && (
         <div className="modal-overlay">
           <div
             className="modal"
-            onClick={(V) => V.stopPropagation()}
+            onClick={(evt) => evt.stopPropagation()}
             style={{
               maxWidth: 760,
               width: '92vw',
@@ -408,9 +411,9 @@ export default function Despesas({ user }) {
                 marginBottom: 16,
               }}
             >
-              {a ? 'Editar Despesa' : 'Nova Despesa'}
+              {editingId ? 'Editar Despesa' : 'Nova Despesa'}
             </h3>
-            <form onSubmit={S}>
+            <form onSubmit={handleSubmit}>
               <div className="form-row">
                 <div
                   className="form-group"
@@ -420,11 +423,11 @@ export default function Despesas({ user }) {
                 >
                   <label>Descrição *</label>
                   <input
-                    value={d.descricao}
-                    onChange={(V) =>
-                      u({
-                        ...d,
-                        descricao: V.target.value,
+                    value={form.descricao}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        descricao: evt.target.value,
                       })
                     }
                     required
@@ -436,11 +439,11 @@ export default function Despesas({ user }) {
                   <input
                     type="number"
                     step="0.01"
-                    value={d.valor}
-                    onChange={(V) =>
-                      u({
-                        ...d,
-                        valor: V.target.value,
+                    value={form.valor}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        valor: evt.target.value,
                       })
                     }
                     required
@@ -451,18 +454,18 @@ export default function Despesas({ user }) {
                 <div className="form-group">
                   <label>Categoria</label>
                   <select
-                    value={d.categoria_id}
-                    onChange={(V) =>
-                      u({
-                        ...d,
-                        categoria_id: V.target.value,
+                    value={form.categoria_id}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        categoria_id: evt.target.value,
                       })
                     }
                   >
                     <option value="">Sem categoria</option>
-                    {h.map((V) => (
-                      <option key={V.id} value={V.id}>
-                        {V.nome}
+                    {categorias.map((categoria) => (
+                      <option key={categoria.id} value={categoria.id}>
+                        {categoria.nome}
                       </option>
                     ))}
                   </select>
@@ -470,11 +473,11 @@ export default function Despesas({ user }) {
                 <div className="form-group">
                   <label>Recorrência</label>
                   <select
-                    value={d.recorrencia}
-                    onChange={(V) =>
-                      u({
-                        ...d,
-                        recorrencia: V.target.value,
+                    value={form.recorrencia}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        recorrencia: evt.target.value,
                       })
                     }
                   >
@@ -488,11 +491,11 @@ export default function Despesas({ user }) {
                   <label>Vencimento</label>
                   <input
                     type="date"
-                    value={d.vencimento}
-                    onChange={(V) =>
-                      u({
-                        ...d,
-                        vencimento: V.target.value,
+                    value={form.vencimento}
+                    onChange={(evt) =>
+                      setForm({
+                        ...form,
+                        vencimento: evt.target.value,
                       })
                     }
                   />
@@ -510,14 +513,14 @@ export default function Despesas({ user }) {
                   type="button"
                   className="btn-secondary"
                   onClick={() => {
-                    j(false);
-                    s(null);
+                    setShowForm(false);
+                    setEditingId(null);
                   }}
                 >
                   Cancelar
                 </button>
                 <button type="submit" className="btn-success">
-                  {a ? 'Atualizar Despesa' : 'Salvar Despesa'}
+                  {editingId ? 'Atualizar Despesa' : 'Salvar Despesa'}
                 </button>
               </div>
             </form>
@@ -544,23 +547,25 @@ export default function Despesas({ user }) {
               </tr>
             </thead>
             <tbody>
-              {oe.map((V) => (
-                <tr key={V.id}>
-                  <td>{V.descricao}</td>
-                  <td>{V.categoria_nome || '-'}</td>
+              {filtered.map((despesa) => (
+                <tr key={despesa.id}>
+                  <td>{despesa.descricao}</td>
+                  <td>{despesa.categoria_nome || '-'}</td>
                   <td
                     style={{
                       fontWeight: 600,
                       color: 'var(--danger)',
                     }}
                   >
-                    {fe(V.valor)}
+                    {formatCurrency(despesa.valor)}
                   </td>
-                  <td>{K(V.recorrencia)}</td>
+                  <td>{recorrenciaLabel(despesa.recorrencia)}</td>
                   <td>
-                    {V.vencimento ? new Date(V.vencimento + 'T00:00:00').toLocaleDateString('pt-BR') : '-'}
+                    {despesa.vencimento
+                      ? new Date(despesa.vencimento + 'T00:00:00').toLocaleDateString('pt-BR')
+                      : '-'}
                   </td>
-                  <td>{new Date(V.data + 'T00:00:00').toLocaleDateString('pt-BR')}</td>
+                  <td>{new Date(despesa.data + 'T00:00:00').toLocaleDateString('pt-BR')}</td>
                   <td
                     style={{
                       display: 'flex',
@@ -573,7 +578,7 @@ export default function Despesas({ user }) {
                         padding: '4px 10px',
                         fontSize: 12,
                       }}
-                      onClick={() => q(V)}
+                      onClick={() => handleOpenForm(despesa)}
                     >
                       Editar
                     </button>
@@ -583,7 +588,7 @@ export default function Despesas({ user }) {
                         padding: '4px 10px',
                         fontSize: 12,
                       }}
-                      onClick={() => E(V.id)}
+                      onClick={() => handleDelete(despesa.id)}
                     >
                       Excluir
                     </button>
@@ -592,7 +597,7 @@ export default function Despesas({ user }) {
               ))}
             </tbody>
           </table>
-          {oe.length === 0 && (
+          {filtered.length === 0 && (
             <p
               style={{
                 textAlign: 'center',

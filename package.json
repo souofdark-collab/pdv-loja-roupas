@@ -1,6 +1,6 @@
 {
   "name": "pdv-loja-roupas",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "Sistema de PDV para Loja de Roupas",
   "main": "electron/main.js",
   "scripts": {

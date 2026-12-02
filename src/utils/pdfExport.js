@@ -1,6 +1,8 @@
 function buildPrintHTML({ title, filename, headers, data, footer }) {
-  const p = headers.map((m) => `<th>${m}</th>`).join('');
-  const j = data.map((m) => `<tr>${m.map((a) => `<td>${a ?? ''}</td>`).join('')}</tr>`).join('');
+  const headerRow = headers.map((cabecalho) => `<th>${cabecalho}</th>`).join('');
+  const bodyRows = data
+    .map((linha) => `<tr>${linha.map((celula) => `<td>${celula ?? ''}</td>`).join('')}</tr>`)
+    .join('');
   return `
     <!DOCTYPE html>
     <html>
@@ -30,40 +32,39 @@ function buildPrintHTML({ title, filename, headers, data, footer }) {
         <span>Gerado em: ${new Date().toLocaleString('pt-BR')}</span>
       </div>
       <table>
-        <thead><tr>${p}</tr></thead>
-        <tbody>${j}</tbody>
+        <thead><tr>${headerRow}</tr></thead>
+        <tbody>${bodyRows}</tbody>
       </table>
       ${footer ? `<div class="footer">${footer}</div>` : ''}
     </body>
     </html>
   `;
 }
-
 export function exportPDF({ title, headers, data, filename, footer }) {
-  const p = buildPrintHTML({
+  const html = buildPrintHTML({
     title,
     filename,
     headers,
     data,
     footer,
   });
-  const j = document.createElement('iframe');
-  j.style.cssText = 'position:fixed;width:0;height:0;border:none;';
-  document.body.appendChild(j);
-  const g = j.contentWindow.document;
-  g.open();
-  g.write(p);
-  g.close();
-  j.contentWindow.onload = () => {
-    j.contentWindow.focus();
-    const m = document.title;
-    const a = filename ? filename.replace(/\.pdf$/i, '') : title;
-    document.title = a;
-    j.contentWindow.print();
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'position:fixed;width:0;height:0;border:none;';
+  document.body.appendChild(iframe);
+  const iframeDoc = iframe.contentWindow.document;
+  iframeDoc.open();
+  iframeDoc.write(html);
+  iframeDoc.close();
+  iframe.contentWindow.onload = () => {
+    iframe.contentWindow.focus();
+    const tituloOriginal = document.title;
+    const tituloDocumento = filename ? filename.replace(/\.pdf$/i, '') : title;
+    document.title = tituloDocumento;
+    iframe.contentWindow.print();
     setTimeout(() => {
-      document.title = m;
-      if (j.parentNode) {
-        j.parentNode.removeChild(j);
+      document.title = tituloOriginal;
+      if (iframe.parentNode) {
+        iframe.parentNode.removeChild(iframe);
       }
     }, 5e3);
   };

@@ -11,6 +11,7 @@ import Dashboard from './pages/Dashboard';
 import Despesas from './pages/Despesas';
 import Estoque from './pages/Estoque';
 import FechamentoCaixa from './pages/FechamentoCaixa';
+import Caixa from './pages/Caixa';
 import Login from './pages/Login';
 import PDV from './pages/PDV';
 import Produtos from './pages/Produtos';
@@ -20,45 +21,44 @@ import Trocas from './pages/Trocas';
 import Usuarios from './pages/Usuarios';
 import Vendas from './pages/Vendas';
 import { useEscapeKey } from './utils/useEscapeKey';
-
-function applyTheme(i) {
-  const l = document.documentElement.style;
-  if (i.cor_accent) {
-    l.setProperty('--accent', i.cor_accent);
+function applyTheme(tema) {
+  const root = document.documentElement.style;
+  if (tema.cor_accent) {
+    root.setProperty('--accent', tema.cor_accent);
   }
-  if (i.cor_accent_hover) {
-    l.setProperty('--accent-hover', i.cor_accent_hover);
+  if (tema.cor_accent_hover) {
+    root.setProperty('--accent-hover', tema.cor_accent_hover);
   }
-  if (i.cor_bg) {
-    l.setProperty('--bg-primary', i.cor_bg);
+  if (tema.cor_bg) {
+    root.setProperty('--bg-primary', tema.cor_bg);
   }
-  if (i.cor_bg_secondary) {
-    l.setProperty('--bg-secondary', i.cor_bg_secondary);
+  if (tema.cor_bg_secondary) {
+    root.setProperty('--bg-secondary', tema.cor_bg_secondary);
   }
-  if (i.cor_card) {
-    l.setProperty('--bg-card', i.cor_card);
+  if (tema.cor_card) {
+    root.setProperty('--bg-card', tema.cor_card);
   }
-  if (i.cor_text) {
-    l.setProperty('--text-primary', i.cor_text);
-    l.setProperty('--text-secondary', i.cor_text + 'aa');
+  if (tema.cor_text) {
+    root.setProperty('--text-primary', tema.cor_text);
+    root.setProperty('--text-secondary', tema.cor_text + 'aa');
   }
-  if (i.cor_border) {
-    l.setProperty('--border', i.cor_border);
+  if (tema.cor_border) {
+    root.setProperty('--border', tema.cor_border);
   }
-  if (i.cor_btn) {
-    l.setProperty('--btn-bg', i.cor_btn);
+  if (tema.cor_btn) {
+    root.setProperty('--btn-bg', tema.cor_btn);
   }
-  if (i.cor_btn_border) {
-    l.setProperty('--btn-border', i.cor_btn_border);
+  if (tema.cor_btn_border) {
+    root.setProperty('--btn-border', tema.cor_btn_border);
   }
-  if (i.cor_btn_text) {
-    l.setProperty('--btn-text', i.cor_btn_text);
+  if (tema.cor_btn_text) {
+    root.setProperty('--btn-text', tema.cor_btn_text);
   }
-  if (i.cor_hover) {
-    l.setProperty('--hover-bg', i.cor_hover);
+  if (tema.cor_hover) {
+    root.setProperty('--hover-bg', tema.cor_hover);
   }
   try {
-    const f = [
+    const chavesTema = [
       'cor_accent',
       'cor_accent_hover',
       'cor_bg',
@@ -72,65 +72,63 @@ function applyTheme(i) {
       'cor_hover',
       'tema',
     ];
-    const h = {};
-    f.forEach((y) => {
-      if (i[y] != null) {
-        h[y] = i[y];
+    const temaSalvo = {};
+    chavesTema.forEach((chave) => {
+      if (tema[chave] != null) {
+        temaSalvo[chave] = tema[chave];
       }
     });
-    if (Object.keys(h).length) {
-      localStorage.setItem('pdv_theme', JSON.stringify(h));
+    if (Object.keys(temaSalvo).length) {
+      localStorage.setItem('pdv_theme', JSON.stringify(temaSalvo));
     }
   } catch {}
 }
-
 function loadStoredTheme() {
   try {
-    const i = localStorage.getItem('pdv_theme');
-    if (i) {
-      applyTheme(JSON.parse(i));
+    const temaArmazenado = localStorage.getItem('pdv_theme');
+    if (temaArmazenado) {
+      applyTheme(JSON.parse(temaArmazenado));
     }
   } catch {}
 }
-
 export default function App() {
-  const [i, l] = useState(() => {
-    const u = localStorage.getItem('pdv_user');
-    const v = localStorage.getItem('pdv_token');
-    if (!u || !v) return null;
+  const [user, setUser] = useState(() => {
+    const usuarioSalvo = localStorage.getItem('pdv_user');
+    const tokenSalvo = localStorage.getItem('pdv_token');
+    if (!usuarioSalvo || !tokenSalvo) return null;
     try {
-      return JSON.parse(u);
+      return JSON.parse(usuarioSalvo);
     } catch {
       return null;
     }
   });
-  const [f, h] = useState(null);
+  const [showModal, setShowModal] = useState(null);
   useEffect(() => {
     loadStoredTheme();
     window.api
       .get('/api/configuracoes')
       .then(applyTheme)
       .catch(() => {});
-    const u = (v) => {
-      if (v.detail) {
-        applyTheme(v.detail);
+    const handleTemaAtualizado = (evt) => {
+      if (evt.detail) {
+        applyTheme(evt.detail);
       }
     };
-    window.addEventListener('pdv:theme-updated', u);
-    return () => window.removeEventListener('pdv:theme-updated', u);
+    window.addEventListener('pdv:theme-updated', handleTemaAtualizado);
+    return () => window.removeEventListener('pdv:theme-updated', handleTemaAtualizado);
   }, []);
   useEffect(() => {
-    if (i) {
+    if (user) {
       window.api
         .get('/api/configuracoes')
         .then(applyTheme)
         .catch(() => {});
     }
-  }, [i]);
+  }, [user]);
   useEffect(() => {
-    if (i) {
-      const { token, expira_em, ...w } = i;
-      localStorage.setItem('pdv_user', JSON.stringify(w));
+    if (user) {
+      const { token, expira_em, ...usuarioSemToken } = user;
+      localStorage.setItem('pdv_user', JSON.stringify(usuarioSemToken));
       if (token) {
         localStorage.setItem('pdv_token', token);
       }
@@ -138,44 +136,44 @@ export default function App() {
       localStorage.removeItem('pdv_user');
       localStorage.removeItem('pdv_token');
     }
-  }, [i]);
+  }, [user]);
   useEffect(() => {
-    const u = (v) => {
-      if (f !== 'pdv') {
-        if (v.key === 'F1') {
-          v.preventDefault();
-          g('pdv');
+    const handleKeyDown = (evt) => {
+      if (showModal !== 'pdv') {
+        if (evt.key === 'F1') {
+          evt.preventDefault();
+          openModal('pdv');
         }
-        if (v.key === 'F6') {
-          v.preventDefault();
-          g('vendas-hoje');
+        if (evt.key === 'F6') {
+          evt.preventDefault();
+          openModal('vendas-hoje');
         }
-        if (v.key === 'F7') {
-          v.preventDefault();
-          g('vendas-semana');
+        if (evt.key === 'F7') {
+          evt.preventDefault();
+          openModal('vendas-semana');
         }
-        if (v.key === 'F8') {
-          v.preventDefault();
-          g('vendas-mes');
+        if (evt.key === 'F8') {
+          evt.preventDefault();
+          openModal('vendas-mes');
         }
-        if (v.key === 'F9') {
-          v.preventDefault();
-          g('vendas-geral');
+        if (evt.key === 'F9') {
+          evt.preventDefault();
+          openModal('vendas-geral');
         }
       }
     };
-    window.addEventListener('keydown', u);
-    return () => window.removeEventListener('keydown', u);
-  }, [f]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showModal]);
   useEffect(() => {
-    const u = () => {
+    const handleBeforeUnload = () => {
       try {
-        const v = localStorage.getItem('pdv_token');
-        if (v) {
+        const tokenSalvo = localStorage.getItem('pdv_token');
+        if (tokenSalvo) {
           fetch('http://localhost:3001/api/logout', {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${v}`,
+              Authorization: `Bearer ${tokenSalvo}`,
             },
             keepalive: true,
           }).catch(() => {});
@@ -184,78 +182,79 @@ export default function App() {
       localStorage.removeItem('pdv_user');
       localStorage.removeItem('pdv_token');
     };
-    window.addEventListener('beforeunload', u);
-    return () => window.removeEventListener('beforeunload', u);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
-  const y = useRef([]);
-  const [p, j] = useState(false);
-  const g = (u) => {
-    if (!f) {
-      h(u);
+  const pdvCartRef = useRef([]);
+  const [showPDVCloseConfirm, setShowPDVCloseConfirm] = useState(false);
+  const openModal = (nomeModal) => {
+    if (!showModal) {
+      setShowModal(nomeModal);
     }
   };
-  const m = () => {
-    var u;
-    if (!((u = document.activeElement) == null)) {
-      u.blur();
+  const closeModal = () => {
+    var elementoAtivo;
+    if (!((elementoAtivo = document.activeElement) == null)) {
+      elementoAtivo.blur();
     }
-    h(null);
+    setShowModal(null);
   };
-  const a = () => {
-    if (y.current.length > 0) {
-      j(true);
+  const handleClosePDV = () => {
+    if (pdvCartRef.current.length > 0) {
+      setShowPDVCloseConfirm(true);
     } else {
-      m();
+      closeModal();
     }
   };
-  useEscapeKey(f === 'pdv', a);
-  useEscapeKey(f && f !== 'pdv', m);
-  useEscapeKey(p, () => j(false));
-  const s = (u) => {
+  useEscapeKey(showModal === 'pdv', handleClosePDV);
+  useEscapeKey(showModal && showModal !== 'pdv', closeModal);
+  useEscapeKey(showPDVCloseConfirm, () => setShowPDVCloseConfirm(false));
+  const handleLogin = (userData) => {
     try {
-      if (u != null && u.token) {
-        localStorage.setItem('pdv_token', u.token);
+      if (userData != null && userData.token) {
+        localStorage.setItem('pdv_token', userData.token);
       }
-      const { token, expira_em, ..._ } = u || {};
-      localStorage.setItem('pdv_user', JSON.stringify(_));
+      const { token, expira_em, ...usuarioSemToken } = userData || {};
+      localStorage.setItem('pdv_user', JSON.stringify(usuarioSemToken));
     } catch {}
-    l(u);
+    setUser(userData);
   };
-  const d = async () => {
+  const handleLogout = async () => {
     try {
       await window.api.post('/api/logout', {});
     } catch {}
-    l(null);
+    setUser(null);
   };
-  return i ? (
-    i.senha_temporaria === 1 ? (
+  return user ? (
+    user.senha_temporaria === 1 ? (
       <TrocaSenhaObrigatoria
-        user={i}
+        user={user}
         onTroca={() => {
-          l(null);
+          setUser(null);
         }}
       />
     ) : (
-      <Layout user={i} onLogout={d} onOpenPDV={() => g('pdv')}>
+      <Layout user={user} onLogout={handleLogout} onOpenPDV={() => openModal('pdv')}>
         <Routes>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/dashboard" element={<Dashboard onOpenModal={g} />} />
+          <Route path="/dashboard" element={<Dashboard onOpenModal={openModal} />} />
           <Route path="/produtos" element={<Produtos />} />
           <Route path="/categorias" element={<Categorias />} />
           <Route path="/estoque" element={<Estoque />} />
-          <Route path="/clientes" element={<Clientes user={i} />} />
+          <Route path="/clientes" element={<Clientes user={user} />} />
           <Route path="/promocoes" element={<Promocoes />} />
           <Route path="/relatorios" element={<Relatorios />} />
-          <Route path="/usuarios" element={<Usuarios user={i} />} />
-          <Route path="/despesas" element={<Despesas user={i} />} />
-          <Route path="/fechamento" element={<FechamentoCaixa user={i} />} />
-          <Route path="/trocas" element={<Trocas user={i} />} />
-          <Route path="/backup" element={<Backup user={i} />} />
+          <Route path="/usuarios" element={<Usuarios user={user} />} />
+          <Route path="/despesas" element={<Despesas user={user} />} />
+          <Route path="/fechamento" element={<FechamentoCaixa user={user} />} />
+          <Route path="/caixa" element={<Caixa />} />
+          <Route path="/trocas" element={<Trocas user={user} />} />
+          <Route path="/backup" element={<Backup user={user} />} />
           <Route path="/auditoria" element={<Auditoria />} />
           <Route path="/controle-caixa" element={<ControleCaixa />} />
-          <Route path="/configuracoes" element={<Configuracoes user={i} />} />
+          <Route path="/configuracoes" element={<Configuracoes user={user} />} />
         </Routes>
-        {f === 'pdv' && (
+        {showModal === 'pdv' && (
           <div className="modal-overlay">
             <div
               className="modal"
@@ -275,19 +274,19 @@ export default function App() {
                   padding: '4px 10px',
                   zIndex: 1,
                 }}
-                onClick={a}
+                onClick={handleClosePDV}
               >
                 Fechar
               </button>
               <PDV
-                user={i}
-                onClose={m}
-                onCartChange={(u) => {
-                  y.current = u;
+                user={user}
+                onClose={closeModal}
+                onCartChange={(itensCarrinho) => {
+                  pdvCartRef.current = itensCarrinho;
                 }}
               />
             </div>
-            {p && (
+            {showPDVCloseConfirm && (
               <div
                 style={{
                   position: 'fixed',
@@ -323,14 +322,14 @@ export default function App() {
                       justifyContent: 'center',
                     }}
                   >
-                    <button className="btn-secondary" onClick={() => j(false)}>
+                    <button className="btn-secondary" onClick={() => setShowPDVCloseConfirm(false)}>
                       Cancelar
                     </button>
                     <button
                       className="btn-danger"
                       onClick={() => {
-                        j(false);
-                        m();
+                        setShowPDVCloseConfirm(false);
+                        closeModal();
                       }}
                     >
                       Fechar PDV
@@ -341,7 +340,7 @@ export default function App() {
             )}
           </div>
         )}
-        {f === 'vendas-geral' && (
+        {showModal === 'vendas-geral' && (
           <div className="modal-overlay">
             <div
               className="modal"
@@ -349,7 +348,7 @@ export default function App() {
                 maxWidth: 1200,
                 width: '95vw',
               }}
-              onClick={(u) => u.stopPropagation()}
+              onClick={(evt) => evt.stopPropagation()}
             >
               <button
                 className="btn-danger"
@@ -360,15 +359,15 @@ export default function App() {
                   padding: '4px 10px',
                   zIndex: 1,
                 }}
-                onClick={m}
+                onClick={closeModal}
               >
                 Fechar
               </button>
-              <Vendas onClose={m} />
+              <Vendas onClose={closeModal} />
             </div>
           </div>
         )}
-        {f === 'vendas-hoje' && (
+        {showModal === 'vendas-hoje' && (
           <div className="modal-overlay">
             <div
               className="modal"
@@ -376,7 +375,7 @@ export default function App() {
                 maxWidth: 1200,
                 width: '95vw',
               }}
-              onClick={(u) => u.stopPropagation()}
+              onClick={(evt) => evt.stopPropagation()}
             >
               <button
                 className="btn-danger"
@@ -387,15 +386,15 @@ export default function App() {
                   padding: '4px 10px',
                   zIndex: 1,
                 }}
-                onClick={m}
+                onClick={closeModal}
               >
                 Fechar
               </button>
-              <Vendas periodo="hoje" onClose={m} />
+              <Vendas periodo="hoje" onClose={closeModal} />
             </div>
           </div>
         )}
-        {f === 'vendas-semana' && (
+        {showModal === 'vendas-semana' && (
           <div className="modal-overlay">
             <div
               className="modal"
@@ -403,7 +402,7 @@ export default function App() {
                 maxWidth: 1200,
                 width: '95vw',
               }}
-              onClick={(u) => u.stopPropagation()}
+              onClick={(evt) => evt.stopPropagation()}
             >
               <button
                 className="btn-danger"
@@ -414,15 +413,15 @@ export default function App() {
                   padding: '4px 10px',
                   zIndex: 1,
                 }}
-                onClick={m}
+                onClick={closeModal}
               >
                 Fechar
               </button>
-              <Vendas periodo="semana" onClose={m} />
+              <Vendas periodo="semana" onClose={closeModal} />
             </div>
           </div>
         )}
-        {f === 'vendas-mes' && (
+        {showModal === 'vendas-mes' && (
           <div className="modal-overlay">
             <div
               className="modal"
@@ -430,7 +429,7 @@ export default function App() {
                 maxWidth: 1200,
                 width: '95vw',
               }}
-              onClick={(u) => u.stopPropagation()}
+              onClick={(evt) => evt.stopPropagation()}
             >
               <button
                 className="btn-danger"
@@ -441,51 +440,50 @@ export default function App() {
                   padding: '4px 10px',
                   zIndex: 1,
                 }}
-                onClick={m}
+                onClick={closeModal}
               >
                 Fechar
               </button>
-              <Vendas periodo="mes" onClose={m} />
+              <Vendas periodo="mes" onClose={closeModal} />
             </div>
           </div>
         )}
       </Layout>
     )
   ) : (
-    <Login onLogin={s} />
+    <Login onLogin={handleLogin} />
   );
 }
-
 function TrocaSenhaObrigatoria({ user, onTroca }) {
-  const [f, h] = useState('');
-  const [y, p] = useState('');
-  const [j, g] = useState('');
-  const [m, a] = useState('');
-  const [s, d] = useState(false);
-  const u = async (v) => {
-    if ((v.preventDefault(), a(''), y.length < 8)) {
-      a('A nova senha deve ter pelo menos 8 caracteres.');
+  const [senhaAtual, setSenhaAtual] = useState('');
+  const [novaSenha, setNovaSenha] = useState('');
+  const [confirmacao, setConfirmacao] = useState('');
+  const [erro, setErro] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  const handleSubmit = async (evt) => {
+    if ((evt.preventDefault(), setErro(''), novaSenha.length < 8)) {
+      setErro('A nova senha deve ter pelo menos 8 caracteres.');
       return;
     }
-    if (y !== j) {
-      a('A confirmação não confere.');
+    if (novaSenha !== confirmacao) {
+      setErro('A confirmação não confere.');
       return;
     }
-    if (y === f) {
-      a('A nova senha precisa ser diferente da atual.');
+    if (novaSenha === senhaAtual) {
+      setErro('A nova senha precisa ser diferente da atual.');
       return;
     }
-    d(true);
+    setSalvando(true);
     try {
       await window.api.post('/api/usuarios/me/trocar-senha', {
-        senha_atual: f,
-        nova_senha: y,
+        senha_atual: senhaAtual,
+        nova_senha: novaSenha,
       });
       onTroca();
-    } catch (w) {
-      a(w?.message || 'Erro ao trocar senha.');
+    } catch (err) {
+      setErro(err?.message || 'Erro ao trocar senha.');
     }
-    d(false);
+    setSalvando(false);
   };
   return (
     <div
@@ -521,20 +519,25 @@ function TrocaSenhaObrigatoria({ user, onTroca }) {
           Você está usando a senha padrão. Por segurança, escolha uma senha nova com pelo menos 8 caracteres
           antes de continuar.
         </p>
-        <form onSubmit={u}>
+        <form onSubmit={handleSubmit}>
           <div className="form-group">
             <label>Senha atual</label>
-            <input type="password" value={f} onChange={(v) => h(v.target.value)} autoFocus />
+            <input
+              type="password"
+              value={senhaAtual}
+              onChange={(evt) => setSenhaAtual(evt.target.value)}
+              autoFocus
+            />
           </div>
           <div className="form-group">
             <label>Nova senha</label>
-            <input type="password" value={y} onChange={(v) => p(v.target.value)} />
+            <input type="password" value={novaSenha} onChange={(evt) => setNovaSenha(evt.target.value)} />
           </div>
           <div className="form-group">
             <label>Confirmar nova senha</label>
-            <input type="password" value={j} onChange={(v) => g(v.target.value)} />
+            <input type="password" value={confirmacao} onChange={(evt) => setConfirmacao(evt.target.value)} />
           </div>
-          {m && (
+          {erro && (
             <p
               style={{
                 color: 'var(--danger)',
@@ -542,7 +545,7 @@ function TrocaSenhaObrigatoria({ user, onTroca }) {
                 marginBottom: 12,
               }}
             >
-              {m}
+              {erro}
             </p>
           )}
           <button
@@ -553,9 +556,9 @@ function TrocaSenhaObrigatoria({ user, onTroca }) {
               padding: 12,
               fontSize: 16,
             }}
-            disabled={s}
+            disabled={salvando}
           >
-            {s ? 'Salvando...' : 'Trocar senha e continuar'}
+            {salvando ? 'Salvando...' : 'Trocar senha e continuar'}
           </button>
         </form>
       </div>
