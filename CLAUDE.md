@@ -4,7 +4,7 @@ Guia completo para o Claude Code trabalhar neste repositório. Leia inteiro ante
 
 ---
 
-## ⚠️ Estado do código-fonte (versão 1.8.0, reconstruída em 02/12/2026)
+## ⚠️ Estado do código-fonte (versão 1.9.0 — base 1.8.0 reconstruída em 02/12/2026)
 
 Os fontes originais da 1.7.0 e da 1.8.0 foram perdidos. O repositório foi atualizado a partir do app instalado:
 
@@ -13,7 +13,8 @@ Os fontes originais da 1.7.0 e da 1.8.0 foram perdidos. O repositório foi atual
   - nomes de componentes, props, imports e funções de nível superior foram restaurados; estados, refs e handlers que já existiam na versão de abril/2026 voltaram a ter o **nome original** (`cart`, `showCheckout`, `addToCart`, `loadData`…); o que é novo da 1.7.0 e as variáveis internas das funções foram **nomeados por leitura do código**, em português (não são os originais) — se algum nome não condizer com o uso, corrija;
   - comentários e código morto (não usado no bundle) não existem mais.
 - **`src/api/*.ts` e `shared/types.ts`** — são da versão antiga (abril/2026), exceto `src/api/nfce.ts`. Só o `emitirNfce` é usado pelas páginas; os demais tipos podem estar defasados em relação às migrations 003–015.
-- As seções abaixo deste guia foram escritas antes da 1.7.0 e podem não cobrir autenticação por token, NFC-e e demais novidades — confira o código em caso de dúvida.
+- A 1.9.0 é a 1.8.0 da loja + correções da auditoria + funcionalidades novas (seções a seguir). Instalador gerado em 02/12/2026; **até essa data a loja ainda rodava a 1.8.0**.
+- As seções mais antigas deste guia (Funcionalidades Implementadas, Bugs Conhecidos, Migração SQLite) foram escritas antes da 1.7.0 — valem como histórico; em caso de divergência, o código manda.
 
 ---
 
@@ -61,7 +62,26 @@ npm run typecheck
 npm run ci
 ```
 
-**Login padrão:** `admin` / `admin123`
+**No PowerShell use `npm.cmd`** (ex.: `npm.cmd run dev`) — a política de execução bloqueia o `npm.ps1`. No cmd ou no Git Bash, `npm` funciona normalmente.
+
+**Módulo nativo (`better-sqlite3`) — Node × Electron não convivem.** O binário compilado para um não carrega no outro:
+
+```bash
+npx @electron/rebuild -f -w better-sqlite3   # antes de "npm run dev" / electron:preview
+npm rebuild better-sqlite3                   # antes de "npm test" / "npm run ci"
+```
+
+Use o `-f`: sem ele o `electron-builder install-app-deps` às vezes diz "completed" sem recompilar, e o app abre com erro de `NODE_MODULE_VERSION`. O `electron:build` recompila sozinho para o Electron (depois dele, rode `npm rebuild better-sqlite3` para voltar a testar).
+
+**Gerar o instalador (`npm run electron:build`) — duas armadilhas no Windows:**
+1. **Smart App Control ligado** bloqueia a etapa do NSIS (`spawn UNKNOWN`), porque o desinstalador temporário não é assinado. Precisa estar desligado (decisão do dono da máquina; é irreversível sem reinstalar o Windows) ou o build tem de rodar em outra máquina/CI.
+2. **"Cannot create symbolic link"** ao extrair `winCodeSign`: o pacote tem symlinks de macOS e o Windows exige privilégio. Contorno: extrair o `.7z` de `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\` para a subpasta `winCodeSign-2.6.0` excluindo `darwin` (`7za x <arquivo>.7z -owinCodeSign-2.6.0 -xr!darwin`).
+
+O instalador sai em `release/TS Concept PDV Setup <versão>.exe` (`release/` não é versionada). **Suba a versão em `package.json` e `package-lock.json` antes de gerar.**
+
+**Login:** em banco novo é `admin` / `admin123`, com troca de senha obrigatória no primeiro acesso. Com o banco da loja restaurado valem os usuários e senhas de lá.
+
+**Dados reais nunca vão para o git:** backups (`pdv-backup-*.json`) têm clientes, hashes de senha e tokens fiscais — já estão no `.gitignore`. O modo dev usa o MESMO banco do app instalado (`%APPDATA%\pdv-loja-roupas\pdv.sqlite`); se ele for cópia do banco da loja, a NFC-e está em **produção** — não emitir nota em teste.
 
 ---
 
@@ -122,7 +142,15 @@ pdv-loja-roupas/
 │   ├── main.js                 # Entry point Electron + Express :3001 + IPC handlers
 │   ├── preload.js              # window.api (fetch) + window.electron (IPC)
 │   └── api/
-│       ├── db.js               # Banco JSON em memória (atomic write + hash-chain audit)
+│       ├── db.js               # SQLite (better-sqlite3): select/insert/update/transaction, hash-chain da auditoria
+│       ├── migrations/         # 001…017 — aplicadas em ordem no boot (cópia pre-migration automática)
+│       ├── auth-middleware.js  # Sessão por token + requireAdmin / requireManager / requireOperador
+│       ├── validation.js       # Schemas Zod de todas as rotas
+│       ├── promocoes-util.js   # Vigência e cálculo de promoção (espelhado no PDV.jsx)
+│       ├── pagamentos-util.js  # pagamentosDaVenda(): forma única × pagamento misto
+│       ├── trocas-util.js      # Quanto de um item ainda pode ser trocado/devolvido
+│       ├── taxa-cartao.js      # Taxa por forma/parcelas (cartão, LINK, ELO)
+│       ├── nfce/               # focus-client, build-payload, service (sincronizar/cancelar nota)
 │       └── routes/
 │           ├── auth.js
 │           ├── backup.js
@@ -135,7 +163,8 @@ pdv-loja-roupas/
 │           ├── despesas.js
 │           ├── usuarios.js
 │           ├── trocas.js
-│           ├── caixa.js
+│           ├── caixa.js        # Abertura, sangria/suprimento, fechamento com conferência
+│           ├── nfce.js         # Emitir, consultar, sincronizar e cancelar NFC-e (Focus NFe)
 │           ├── fiado.js        # Contas em aberto + pagamentos fiado/crediário
 │           ├── relatorios.js
 │           ├── auditoria.js
@@ -143,7 +172,8 @@ pdv-loja-roupas/
 │
 ├── tests/                      # Smoke tests (vitest + supertest)
 │   ├── helpers/buildApp.js     # Monta Express em tmp dir para testes isolados
-│   └── smoke.test.js           # Auth, vendas, cancelamento, fechamento, backup, auditoria
+│   ├── smoke.test.js           # Auth, vendas, cancelamento, fechamento, backup, auditoria
+│   └── regras.test.js          # Desconto, NFC-e, trocas, fiado, permissões, misto, caixa
 │
 ├── vite.config.js              # Apenas react() — SEM vite-plugin-electron
 └── package.json
@@ -156,8 +186,10 @@ pdv-loja-roupas/
 - **Frontend:** React 18 + React Router 6, Vite 6
 - **Desktop:** Electron 33
 - **Backend local:** Express na porta 3001 (dentro do Electron)
-- **Banco:** Arquivos JSON em `%APPDATA%\pdv-loja-roupas\` (sem SQLite)
-- **Auth:** bcryptjs
+- **Banco:** SQLite em `%APPDATA%\pdv-loja-roupas\pdv.sqlite` (better-sqlite3, WAL)
+- **Auth:** bcryptjs + sessão por token (`Authorization: Bearer`, 12h, guardado em `localStorage.pdv_token`); cargos `admin`, `gerente`, `caixa`, `vendedor`
+- **Fiscal:** NFC-e via Focus NFe (`configuracoes.nfce_*`)
+- **Validação:** Zod em todas as rotas de escrita
 - **PDF:** `window.print()` via iframe oculto
 - **Impressão direta:** `ipcMain.handle('print-receipt', ...)` → `webContents.print()` silent
 
@@ -449,6 +481,7 @@ npm test
 ```
 
 - `tests/helpers/buildApp.js` monta um Express isolado em diretório temporário (`process.env.APPDATA` e `HOME` sobrescritos), recarregando `db.js` e todas as rotas com `require.cache` limpo.
+- `tests/regras.test.js` cobre as regras da auditoria e as funcionalidades da 1.9.0: limite de desconto no servidor, arredondamento, cancelamento com NFC-e (Focus simulada trocando `globalThis.fetch`), trocas/devoluções, fiado (quitação, limite, vencimento), promoções, permissões por cargo, pagamento misto e caixa.
 - `tests/smoke.test.js` cobre: login (OK/fail), criação de venda (com baixa de estoque + log), bloqueio por estoque insuficiente, venda fiado exige cliente, cálculo de taxa cartão por parcela, cancelamento com motivo + log, fechamento de caixa, export/restore de backup, verificação de cadeia de auditoria (ok + detecção de violação).
 
 Rodar `npm test` antes de qualquer commit que mexa em rotas, db ou auditoria.
@@ -532,6 +565,19 @@ Regressão da regra crítica de dialogs. Substituído por `useModal().showAlert`
 | B5 | ✅ | Frontend: `src/api/client.ts` (wrappers genéricos sobre `window.api` + types globais para `window.electron`) + módulos domain (`vendas.ts`, `produtos.ts`, `estoque.ts`) reusando `@shared/types`. `.jsx` existentes continuam funcionando; novos componentes/TS podem importar daqui. |
 | B6 | ✅ | Script `npm run ci` roda typecheck + smoke tests em sequência. Rodar antes de commits que mexem em rotas, db, tipos ou schemas Zod. Hook git fica opcional (não instalado). |
 
+## Pendências conhecidas (02/12/2026)
+
+Levantadas na auditoria e ainda abertas — **não aplicar sem ok explícito do dono**:
+
+- **Frete não vai para a NFC-e** (`nfce/build-payload.js`, `modalidade_frete: 9`): venda com frete gera nota menor que o cobrado. Como declarar é decisão do contador.
+- **Dados antigos para ver com o contador:** 16 vendas canceladas continuam com NFC-e autorizada, e 3 notas ficaram em "processando" (a próxima tentativa de emissão dessas vendas consulta a Focus antes de reenviar).
+- **Vale-troca** (troca com diferença a pagar/devolver) não existe: troca por produto diferente reescreve o item da venda com o preço de tabela atual.
+- **`senha_temporaria`** só é exigida pela tela; o servidor ainda emite token pleno.
+- **Tokens fiscais e hashes de senha** ficam em texto puro no `pdv.sqlite` e nos backups (inclusive na pasta do Drive).
+- **Abrir o caixa não é obrigatório** para vender (decisão provisória).
+- **Telas não validadas manualmente** depois da reconstrução e das mudanças da 1.9.0 — só testes automáticos de backend. Roteiro mínimo: venda com desconto acima do limite (pede senha), pagamento misto, desconto por item, troca e devolução, abrir/sangrar/fechar caixa, cancelar venda com nota (em homologação).
+- **Tipos em `src/api/*.ts` e `shared/types.ts`** não conhecem as migrations 003–017.
+
 ## Recomendações pendentes (decisão do usuário)
 
 Tarefas fora do escopo original A+B, levantadas durante os testes do `electron:preview` em 2026-04-19. Não aplicar sem ok explícito.
@@ -546,7 +592,7 @@ Tarefas fora do escopo original A+B, levantadas durante os testes do `electron:p
 ### 2. Smart App Control do Windows 11
 **Histórico:** ao rodar o `electron:preview` pela primeira vez, o Smart App Control bloqueou o `better_sqlite3.node` rebuildado por ser um `.node` nativo não assinado. O prebuild oficial do better-sqlite3 (via GitHub releases) também é não assinado. Desabilitar Smart App Control foi a única saída prática — **decisão é irreversível sem reinstalar o Windows**.
 
-**Status atual:** desabilitado em 2026-04-19 na máquina do Henrique. Qualquer outro dev que rodar o app vai bater no mesmo bloqueio se tiver Smart App Control ativo.
+**Status atual:** desabilitado em 2026-04-19 na máquina do Henrique e em 02/12/2026 na máquina onde a 1.9.0 foi empacotada (bloqueava o NSIS do `electron:build`). Qualquer outro dev que rodar o app vai bater no mesmo bloqueio se tiver Smart App Control ativo.
 
 **Mitigação possível:** assinar o binário com um code-signing certificate no build de distribuição (via `electron-builder` config `win.signAndEditExecutable` + cert). Só vale a pena quando formos distribuir o instalador NSIS para clientes reais.
 

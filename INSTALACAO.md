@@ -15,7 +15,9 @@
    - **Usuário:** `admin`
    - **Senha:** `admin123`
 
-> **Troque a senha do admin imediatamente** em *Usuários → Editar* após o primeiro acesso.
+> Em uma instalação nova o sistema **obriga a trocar a senha do admin** no primeiro acesso (mínimo de 8 caracteres).
+>
+> O Windows pode avisar "editor desconhecido" ao abrir o instalador, porque ele não é assinado. Clique em *Mais informações → Executar assim mesmo*.
 
 ---
 
@@ -34,13 +36,18 @@ cd pdv-loja-roupas
 # 2. Instale as dependências
 npm install
 
-# 3. Gere o build do frontend e o instalador
-npm run build
+# 3. Ajuste a versão em package.json e package-lock.json, depois gere o instalador
+#    (no PowerShell use "npm.cmd" em vez de "npm")
 npm run electron:build
 ```
 
-O instalador ficará em `release/TS Concept PDV Setup x.x.x.exe`.  
+O instalador ficará em `release/TS Concept PDV Setup x.x.x.exe`.
 Distribua esse arquivo para as máquinas onde o sistema será instalado.
+
+### Se o build falhar no Windows
+- **`spawn UNKNOWN` na etapa do NSIS:** o *Smart App Control* do Windows 11 está ligado e bloqueia o desinstalador temporário (não assinado). O build só conclui com ele desligado — o que é irreversível sem reinstalar o Windows — ou em outra máquina.
+- **`Cannot create symbolic link` ao extrair `winCodeSign`:** extraia manualmente o `.7z` de `%LOCALAPPDATA%\electron-builder\Cache\winCodeSign\` para uma subpasta `winCodeSign-2.6.0`, sem a pasta `darwin`, e rode o build de novo.
+- **Depois do build, `npm test` falha** com erro de versão do módulo: rode `npm rebuild better-sqlite3`.
 
 ---
 
@@ -54,13 +61,13 @@ C:\Users\<usuário>\AppData\Roaming\pdv-loja-roupas\
 Arquivos principais:
 | Arquivo | Conteúdo |
 |---|---|
-| `usuarios.json` | Usuários e senhas |
-| `produtos.json` | Cadastro de produtos |
-| `estoque.json` | Estoque por tamanho/cor |
-| `vendas.json` + `venda_itens.json` | Histórico de vendas |
-| `clientes.json` | Cadastro de clientes |
-| `configuracoes.json` | Configurações do sistema |
-| `backups-auto/` | Backups automáticos (últimos 7) |
+| `pdv.sqlite` | Banco de dados com tudo: usuários, produtos, estoque, vendas, clientes, notas fiscais e configurações |
+| `backups-auto/backup-auto-*` | Backups automáticos: o mais recente de cada um dos últimos 14 dias |
+| `backups-auto/pre-migration-*.sqlite` | Cópia feita antes de cada atualização que altera o banco |
+| `backups-auto/antes-de-*.sqlite` | Cópia feita antes de restaurar ou limpar o banco |
+| `pdv-erros.log` | Erros do sistema (envie este arquivo ao pedir suporte) |
+
+> Esses arquivos contêm dados de clientes, senhas (cifradas) e os tokens da nota fiscal. Não compartilhe.
 
 ---
 
@@ -71,7 +78,13 @@ Arquivos principais:
 3. **Formas de pagamento:** Menu *Configurações → Pagamentos* — ative/desative conforme necessário
 4. **Categorias e produtos:** Cadastre em *Produtos* antes de usar o PDV
 5. **Estoque inicial:** Cadastre em *Estoque → Novo Item* com as quantidades iniciais
-6. **Usuários adicionais:** Crie em *Usuários* com perfil Caixa ou Admin conforme necessário
+6. **Usuários adicionais:** Crie em *Usuários* com o perfil adequado:
+   - **Admin:** tudo, inclusive Configurações, Backup e Auditoria
+   - **Gerente:** tudo menos Configurações/Backup/Auditoria; autoriza descontos e cancelamentos
+   - **Caixa:** vende, mexe em estoque, despesas, promoções, caixa e fechamento
+   - **Vendedor:** vende e consulta; não altera cadastros nem vê relatórios
+7. **Nota fiscal (NFC-e):** Menu *Configurações → Fiscal* — dados da empresa, tokens da Focus NFe e CSC. Teste em homologação antes de passar para produção
+8. **Limite de desconto e cupom automático:** Menu *Configurações → Operacional*
 
 ---
 
@@ -83,11 +96,11 @@ Arquivos principais:
 3. Salve o arquivo `.json` gerado (ex.: em pen drive ou nuvem)
 
 ### Importar na máquina nova
-1. Instale e abra o sistema normalmente na máquina nova (faça login com admin/admin123)
+1. Instale e abra o sistema normalmente na máquina nova (faça login com admin/admin123 e troque a senha quando o sistema pedir)
 2. Vá em *Backup → Importar Backup*
 3. Selecione o arquivo `.json` exportado
-4. O sistema restaurará todos os dados (produtos, clientes, vendas, configurações)
-5. Reinicie o aplicativo após a importação
+4. O sistema restaurará todos os dados (produtos, clientes, vendas, configurações) — inclusive os **usuários e senhas da máquina antiga**, que passam a valer
+5. Reinicie o aplicativo após a importação e entre com um usuário da máquina antiga
 
 ---
 
@@ -95,7 +108,10 @@ Arquivos principais:
 
 - **Backup automático:** gerado automaticamente ao abrir o sistema e a cada 24h
   - Local: `%APPDATA%\pdv-loja-roupas\backups-auto\`
-  - Mantém os últimos 7 backups
+  - Mantém o backup mais recente de cada um dos últimos 14 dias
+  - Se uma pasta do Google Drive estiver configurada em *Backup*, grava uma cópia nela também
+  - Se o backup falhar (ou a pasta do Drive sumir), aparece um **aviso no Dashboard** para admin e gerente
+- **Antes de restaurar ou limpar o banco** o sistema guarda sozinho uma cópia do estado anterior em `backups-auto\antes-de-*.sqlite`
 - **Backup manual:** *Backup → Exportar Backup* — recomendado antes de qualquer atualização
 
 ---
@@ -106,10 +122,21 @@ Arquivos principais:
 2. Faça backup dos dados (*Backup → Exportar*)
 3. Execute o novo instalador — ele substituirá a versão anterior automaticamente
 4. Os dados em `%APPDATA%\pdv-loja-roupas\` são preservados durante a atualização
+5. Na primeira abertura a versão nova pode ajustar o banco de dados; antes disso ela guarda uma cópia em `backups-auto\pre-migration-*.sqlite`
+
+### O que muda na rotina a partir da 1.9.0
+- **Senha de gerente/admin** passa a ser pedida de verdade em desconto manual acima do limite (*Configurações → Operacional*) e em Compra Interna. Preço à vista cadastrado e promoções não pedem senha.
+- **Venda cancelada não pode ser reativada**, e cancelar uma venda com nota fiscal cancela a nota na SEFAZ (prazo legal: 30 minutos após a emissão).
+- **Troca** exige escolher a peça nova já no cadastro; não dá para devolver mais do que foi vendido.
+- **Item de estoque que já teve venda** não pode ser excluído — zere a quantidade.
+- **Novidades:** tela *Financeiro → Caixa* (abertura, sangria, suprimento e fechamento com conferência), pagamento em duas formas, desconto por item, escolha de tamanho/cor ao clicar no produto, leitura contínua de código de barras, limite e vencimento de fiado, cupom automático.
 
 ---
 
 ## Solução de Problemas
+
+### Aparece uma janela "Falha ao iniciar o sistema"
+O sistema não conseguiu abrir o banco de dados ou iniciar. A mensagem mostra o motivo e os detalhes ficam em `%APPDATA%\pdv-loja-roupas\pdv-erros.log`. Não apague a pasta de dados; envie o arquivo de log ao suporte.
 
 ### O sistema não abre / fica carregando
 Pode haver um processo travado da sessão anterior. Abra o **Gerenciador de Tarefas** (Ctrl+Shift+Esc), encerre processos `electron.exe` e `node.exe` se existirem, depois abra o sistema novamente.
@@ -118,7 +145,9 @@ Pode haver um processo travado da sessão anterior. Abra o **Gerenciador de Tare
 Outro processo está usando a porta. Encerre `node.exe` pelo Gerenciador de Tarefas ou reinicie o computador.
 
 ### Não consigo fazer login com admin/admin123
-O arquivo de usuários pode estar corrompido. Verifique `%APPDATA%\pdv-loja-roupas\usuarios.json` e confirme que o admin tem `"ativo": 1` (número, não `true`).
+- `admin123` só vale em instalação nova, até a primeira troca de senha. Depois de restaurar um backup, a senha é a da máquina de origem.
+- Após 5 senhas erradas o login fica bloqueado por 5 minutos.
+- O usuário `admin` é reativado automaticamente ao abrir o sistema. Se a senha foi perdida, restaure um backup em que ela seja conhecida ou peça suporte.
 
 ### Impressora não aparece na lista
 - Certifique-se de que a impressora está instalada no Windows e aparece em *Dispositivos e Impressoras*
@@ -139,4 +168,4 @@ Verifique se uma impressora foi selecionada em *Configurações → Impressora*.
 | Memória RAM | 4 GB |
 | Espaço em disco | 300 MB (instalação) + espaço para dados |
 | Resolução | 1024 × 600 |
-| Conexão | Não necessária (sistema 100% offline) |
+| Conexão | Só para emitir/cancelar nota fiscal (NFC-e); vendas, estoque e caixa funcionam offline |
