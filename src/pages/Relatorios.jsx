@@ -632,6 +632,53 @@ export default function Relatorios() {
     link.click();
     URL.revokeObjectURL(url);
   };
+  const nomeTagXml = (cabecalho) => {
+    const nome = String(cabecalho)
+      .replace(/%/g, ' pct')
+      .replace(/R\$/g, ' valor')
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '');
+    if (!nome) return 'campo';
+    return /^[0-9]/.test(nome) ? `_${nome}` : nome;
+  };
+  const exportXML = () => {
+    if (!data) return;
+    const { title, headers, rows } = buildReportRows();
+    if (!headers.length) return;
+    const textoXml = (valor) => escXml(String(valor ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, ''));
+    const tags = headers.map(nomeTagXml);
+    const atributos = [
+      `tipo="${textoXml(tipoRelatorio)}"`,
+      `titulo="${textoXml(title)}"`,
+      `gerado_em="${new Date().toISOString()}"`,
+      `total_registros="${rows.length}"`,
+    ];
+    if (tipoRelatorio === 'notas-fiscais') {
+      atributos.push(`mes="${textoXml(mesNotas)}"`);
+    } else {
+      if (dataInicio) atributos.push(`data_inicio="${textoXml(dataInicio)}"`);
+      if (dataFim) atributos.push(`data_fim="${textoXml(dataFim)}"`);
+    }
+    const registros = rows
+      .map(
+        (linha) =>
+          `  <registro>\n${linha.map((celula, idx) => `    <${tags[idx]}>${textoXml(celula)}</${tags[idx]}>`).join('\n')}\n  </registro>`,
+      )
+      .join('\n');
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<relatorio ${atributos.join(' ')}>\n${registros}\n</relatorio>\n`;
+    const blob = new Blob([xml], {
+      type: 'application/xml',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `relatorio-${tipoRelatorio}-${new Date().toISOString().split('T')[0]}.xml`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <div>
       <h1
@@ -705,6 +752,9 @@ export default function Relatorios() {
               </button>
               <button className="btn-secondary" onClick={exportXLSX}>
                 Exportar Excel
+              </button>
+              <button className="btn-secondary" onClick={exportXML}>
+                Exportar XML
               </button>
               <button className="btn-secondary" onClick={exportToPDF}>
                 Exportar PDF
